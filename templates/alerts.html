@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+
+{% block title %}Anomaly Incident Log | Intelligent Network Performance Monitor{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h4 class="fw-bold mb-1"><i class="bi bi-shield-exclamation text-danger me-2"></i>Network Anomaly Incident Log</h4>
+        <p class="text-muted small mb-0">Audit log of all detected threshold breaches, statistical outliers (Z-scores), and outages.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <form method="GET" action="{{ url_for('alerts_page') }}" class="d-flex align-items-center gap-2">
+            <select name="severity" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Filter by severity">
+                <option value="ALL" {% if selected_severity == 'ALL' %}selected{% endif %}>All Severities</option>
+                <option value="CRITICAL" {% if selected_severity == 'CRITICAL' %}selected{% endif %}>Critical</option>
+                <option value="WARNING" {% if selected_severity == 'WARNING' %}selected{% endif %}>Warning</option>
+                <option value="INFO" {% if selected_severity == 'INFO' %}selected{% endif %}>Info</option>
+            </select>
+            <select name="status" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Filter by status">
+                <option value="all" {% if selected_status == 'all' %}selected{% endif %}>All Statuses</option>
+                <option value="active" {% if selected_status == 'active' %}selected{% endif %}>Active Only</option>
+                <option value="resolved" {% if selected_status == 'resolved' %}selected{% endif %}>Resolved Only</option>
+            </select>
+        </form>
+        <a href="{{ url_for('api_export_alerts', severity=selected_severity, status=selected_status) }}" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-download me-1"></i> Export CSV
+        </a>
+        <button class="btn btn-sm btn-outline-secondary" onclick="window.location.reload()">
+            <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+        </button>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>ID</th>
+                        <th>Severity</th>
+                        <th>Target Device</th>
+                        <th>Anomaly Category</th>
+                        <th>Incident Description</th>
+                        <th>Recorded vs Baseline</th>
+                        <th>Timestamp</th>
+                        <th>Status</th>
+                        <th class="text-end pe-4">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if alerts %}
+                        {% for a in alerts %}
+                            <tr id="alert-row-{{ a.id }}" class="{% if a.is_resolved %}table-light opacity-75{% endif %}">
+                                <td class="text-muted fw-bold">#{{ a.id }}</td>
+                                <td>
+                                    {% if a.severity == 'CRITICAL' %}
+                                        <span class="badge bg-danger">CRITICAL</span>
+                                    {% elif a.severity == 'WARNING' %}
+                                        <span class="badge bg-warning text-dark">WARNING</span>
+                                    {% else %}
+                                        <span class="badge bg-info">INFO</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <div class="fw-semibold text-dark">{{ a.device_name }}</div>
+                                    <small class="text-muted"><code>{{ a.ip_address }}</code></small>
+                                </td>
+                                <td>
+                                    <span class="badge bg-secondary-subtle text-secondary border">
+                                        {{ a.alert_type }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="small fw-medium text-dark" style="max-width: 320px;">
+                                        {{ a.message }}
+                                    </div>
+                                </td>
+                                <td>
+                                    {% if a.metric_value is not none and a.threshold_value is not none %}
+                                        <span class="badge bg-light text-dark border">
+                                            Val: <strong>{{ a.metric_value }}</strong> / Thresh: <strong>{{ a.threshold_value }}</strong>
+                                        </span>
+                                    {% else %}
+                                        <span class="text-muted small">&mdash;</span>
+                                    {% endif %}
+                                </td>
+                                <td class="small text-muted">{{ a.created_at }}</td>
+                                <td>
+                                    {% if a.is_resolved %}
+                                        <span class="badge bg-success-subtle text-success border border-success">
+                                            <i class="bi bi-check2-circle me-1"></i>Resolved
+                                        </span>
+                                    {% else %}
+                                        <span class="badge bg-danger-subtle text-danger border border-danger">
+                                            <i class="bi bi-exclamation-circle me-1"></i>Active
+                                        </span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end pe-4">
+                                    {% if not a.is_resolved %}
+                                        <button class="btn btn-sm btn-outline-success" onclick="resolveAlertInLog({{ a.id }})">
+                                            <i class="bi bi-check-lg"></i> Resolve
+                                        </button>
+                                    {% else %}
+                                        <span class="text-muted small"><i class="bi bi-check2"></i> Closed</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td colspan="9" class="text-center text-muted py-5">
+                                <i class="bi bi-check-circle text-success fs-2 d-block mb-2"></i>
+                                No anomaly incidents recorded. The institutional network is operating normally.
+                            </td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function resolveAlertInLog(alertId) {
+    try {
+        const response = await fetch(`/api/alerts/${alertId}/resolve`, { method: "POST" });
+        const data = await response.json();
+        if (data.status === "success") {
+            window.location.reload();
+        }
+    } catch (e) {
+        alert("Failed to resolve alert: " + e.message);
+    }
+}
+</script>
+{% endblock %}

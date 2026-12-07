@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+
+{% block title %}Device Inventory | Intelligent Network Performance Monitor{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h4 class="fw-bold mb-1"><i class="bi bi-hdd-network text-primary me-2"></i>Institutional Device Inventory</h4>
+        <p class="text-muted small mb-0">Register, manage, and execute on-demand diagnostics for campus network equipment.</p>
+    </div>
+    <button class="btn btn-primary shadow-sm" data-bs-toggle="modal" data-bs-target="#addDeviceModal">
+        <i class="bi bi-plus-circle me-1"></i> Register New Device
+    </button>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>ID</th>
+                        <th>Device Name</th>
+                        <th>IP Address</th>
+                        <th>Type</th>
+                        <th>Location</th>
+                        <th>Status</th>
+                        <th>Last Checked</th>
+                        <th class="text-end pe-4">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="devices-tbody">
+                    {% for d in devices %}
+                        <tr id="device-row-{{ d.id }}">
+                            <td class="text-muted fw-bold">#{{ d.id }}</td>
+                            <td class="fw-semibold text-dark">{{ d.name }}</td>
+                            <td>
+                                <code id="dev-ip-{{ d.id }}">{{ d.ip_address }}</code>
+                                {% if d.hostname or d.mac_address %}
+                                    <div class="small text-muted mt-1">
+                                        {% if d.hostname %}<span class="me-2"><i class="bi bi-globe2"></i> {{ d.hostname }}</span>{% endif %}
+                                        {% if d.mac_address %}<span><i class="bi bi-ethernet"></i> {{ d.mac_address }}</span>{% endif %}
+                                    </div>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span class="badge bg-light text-dark border">
+                                    <i class="bi bi-cpu me-1"></i>{{ d.device_type }}
+                                </span>
+                            </td>
+                            <td class="text-secondary small">{{ d.location }}</td>
+                            <td>
+                                {% if d.status == 'ONLINE' %}
+                                    <span class="badge bg-success-subtle text-success border border-success" id="dev-status-{{ d.id }}">ONLINE</span>
+                                {% elif d.status == 'DEGRADED' %}
+                                    <span class="badge bg-warning-subtle text-warning border border-warning" id="dev-status-{{ d.id }}">DEGRADED</span>
+                                {% elif d.status == 'OFFLINE' %}
+                                    <span class="badge bg-danger-subtle text-danger border border-danger" id="dev-status-{{ d.id }}">OFFLINE</span>
+                                {% else %}
+                                    <span class="badge bg-secondary-subtle text-secondary border border-secondary" id="dev-status-{{ d.id }}">UNKNOWN</span>
+                                {% endif %}
+                            </td>
+                            <td class="small text-muted" id="dev-last-{{ d.id }}">
+                                {{ d.last_checked if d.last_checked else 'Never' }}
+                            </td>
+                            <td class="text-end pe-4">
+                                <button class="btn btn-sm btn-outline-primary me-1" onclick="pingDevice({{ d.id }})" title="Execute Ping Diagnostic">
+                                    <i class="bi bi-activity"></i> Ping
+                                </button>
+                                <button class="btn btn-sm btn-outline-danger" data-device-id="{{ d.id }}" data-device-name="{{ d.name }}" onclick="deleteDevice(this)" title="Remove Device">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Add New Monitored Device -->
+<div class="modal fade" id="addDeviceModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-hdd-network-fill text-primary me-2"></i>Register New Network Host</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="addDeviceForm" onsubmit="submitNewDevice(event)">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Device Name</label>
+                        <input type="text" class="form-control" id="dev-name" placeholder="e.g. Engineering Lab Switch A" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">IP Address or Hostname</label>
+                        <input type="text" class="form-control" id="dev-ip" placeholder="e.g. 192.168.1.10 or lab-pc.local" required>
+                        <small class="text-muted">Enter a reachable IPv4 address or stable hostname.</small>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Hostname (Optional for DHCP)</label>
+                            <input type="text" class="form-control form-control-sm" id="dev-hostname" placeholder="e.g. phone.local">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">MAC Address (Auto-learned on LAN)</label>
+                            <input type="text" class="form-control form-control-sm" id="dev-mac" placeholder="AA:BB:CC:DD:EE:FF">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Device Type</label>
+                        <select class="form-select" id="dev-type">
+                            <option value="Router">Router / Gateway</option>
+                            <option value="Switch">Managed Switch</option>
+                            <option value="Server">Institutional Server</option>
+                            <option value="Workstation" selected>Lab Workstation</option>
+                            <option value="Access Point">Wireless AP</option>
+                            <option value="Printer">Network Printer</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Physical Location</label>
+                        <input type="text" class="form-control" id="dev-location" placeholder="e.g. Main Science Building, Room 204">
+                    </div>
+                    <div id="add-device-error" class="alert alert-danger small py-2" style="display: none;"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="btn-save-device">Register Device</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function pingDevice(deviceId) {
+    const statusBadge = document.getElementById(`dev-status-${deviceId}`);
+    const originalText = statusBadge.textContent;
+    statusBadge.textContent = "PINGING...";
+    statusBadge.className = "badge bg-info-subtle text-info border border-info";
+
+    try {
+        const response = await fetch(`/api/devices/${deviceId}/ping`, { method: "POST" });
+        const data = await response.json();
+        if (data.status === "success") {
+            const res = data.result;
+            statusBadge.textContent = res.status;
+            if (res.status === 'ONLINE') {
+                statusBadge.className = "badge bg-success-subtle text-success border border-success";
+            } else if (res.status === 'DEGRADED') {
+                statusBadge.className = "badge bg-warning-subtle text-warning border border-warning";
+            } else {
+                statusBadge.className = "badge bg-danger-subtle text-danger border border-danger";
+            }
+            const lastCheck = document.getElementById(`dev-last-${deviceId}`);
+            lastCheck.textContent = "Just now (" + (res.latency_ms ? res.latency_ms + "ms" : "Offline") + ")";
+            const ipEl = document.getElementById(`dev-ip-${deviceId}`);
+            if (ipEl && res.ip) ipEl.textContent = res.ip;
+        }
+    } catch (e) {
+        statusBadge.textContent = originalText;
+        alert("Error executing ping diagnostic: " + e.message);
+    }
+}
+
+async function deleteDevice(btn) {
+    const deviceId = btn.dataset.deviceId;
+    const name = btn.dataset.deviceName;
+    if (!confirm(`Are you sure you want to remove '${name}' and its metric history?`)) return;
+
+    try {
+        const response = await fetch(`/api/devices/${deviceId}`, { method: "DELETE" });
+        const data = await response.json();
+        if (data.status === "success") {
+            const row = document.getElementById(`device-row-${deviceId}`);
+            if (row) row.remove();
+        }
+    } catch (e) {
+        alert("Failed to delete device: " + e.message);
+    }
+}
+
+async function submitNewDevice(event) {
+    event.preventDefault();
+    const errorBox = document.getElementById("add-device-error");
+    errorBox.style.display = "none";
+
+    const payload = {
+        name: document.getElementById("dev-name").value.trim(),
+        ip_address: document.getElementById("dev-ip").value.trim(),
+        hostname: document.getElementById("dev-hostname").value.trim(),
+        mac_address: document.getElementById("dev-mac").value.trim(),
+        device_type: document.getElementById("dev-type").value,
+        location: document.getElementById("dev-location").value.trim() || "Institutional Lab"
+    };
+
+    try {
+        const response = await fetch("/api/devices", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (response.ok) {
+            window.location.reload();
+        } else {
+            errorBox.textContent = data.message || "Failed to register device.";
+            errorBox.style.display = "block";
+        }
+    } catch (e) {
+        errorBox.textContent = "Network error: " + e.message;
+        errorBox.style.display = "block";
+    }
+}
+</script>
+{% endblock %}
