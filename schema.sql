@@ -47,12 +47,3 @@ CREATE TABLE IF NOT EXISTS alerts (
     FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
     INDEX idx_created (created_at)
 );
-
--- Seed Initial Institutional Network Devices
-INSERT INTO devices (name, ip_address, device_type, location, status)
-VALUES 
-    ('Local Host Server', '127.0.0.1', 'Server', 'Server Room A', 'ONLINE'),
-    ('Campus Gateway Router', '192.168.1.1', 'Router', 'Main Telecom Rack', 'UNKNOWN'),
-    ('Institutional Core DNS', '8.8.8.8', 'Server', 'External Network Hub', 'UNKNOWN'),
-    ('Backup Cloud DNS', '1.1.1.1', 'Server', 'External Network Hub', 'UNKNOWN')
-ON DUPLICATE KEY UPDATE name=VALUES(name);

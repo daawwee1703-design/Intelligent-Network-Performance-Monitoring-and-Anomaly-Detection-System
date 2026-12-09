@@ -206,7 +206,6 @@ def init_db():
                 """)
                 conn.commit()
                 _ensure_device_columns()
-                _seed_devices()
         finally:
             conn.close()
     else:
@@ -255,7 +254,6 @@ def init_db():
             """)
             conn.commit()
             _ensure_device_columns()
-            _seed_devices()
         finally:
             conn.close()
 
@@ -275,25 +273,6 @@ def _ensure_device_columns():
             execute_query("ALTER TABLE devices ADD COLUMN hostname VARCHAR(255) NULL DEFAULT NULL")
         if 'mac_address' not in cols:
             execute_query("ALTER TABLE devices ADD COLUMN mac_address VARCHAR(17) NULL DEFAULT NULL")
-
-
-def _seed_devices():
-    """Seeds default monitored institutional devices if the table is empty."""
-    devices = fetch_all("SELECT COUNT(*) as count FROM devices")
-    count = devices[0]['count'] if devices else 0
-    if count == 0:
-        default_devices = [
-            ('Local Host Server', '127.0.0.1', 'Server', 'Server Room A', 'ONLINE'),
-            ('Campus Gateway Router', '192.168.1.1', 'Router', 'Main Telecom Rack', 'UNKNOWN'),
-            ('Institutional Core DNS', '8.8.8.8', 'Server', 'External Network Hub', 'UNKNOWN'),
-            ('Backup Cloud DNS', '1.1.1.1', 'Server', 'External Network Hub', 'UNKNOWN')
-        ]
-        for name, ip, dev_type, loc, status in default_devices:
-            execute_query(
-                "INSERT INTO devices (name, ip_address, device_type, location, status) VALUES (%s, %s, %s, %s, %s)",
-                (name, ip, dev_type, loc, status)
-            )
-        print("[Database] Seeded initial institutional network devices.")
 
 
 if __name__ == "__main__":

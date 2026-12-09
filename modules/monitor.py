@@ -11,8 +11,10 @@ import re
 import time
 import socket
 import random
+import ipaddress
 import subprocess
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Ensure project root is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -93,15 +95,11 @@ def ping_device(ip_address, count=None, timeout_sec=None, device_type="Workstati
             "status": "OFFLINE"
         }
 
-    # If the system blocks ICMP/IP driver (e.g. sandbox, restricted security policy):
-    if "Unable to contact IP driver" in output or "General failure" in output:
-        return _generate_simulated_ping(ip_address, device_type)
-
     # 1. Parse packet loss percentage
     loss_match = re.search(r"\((\d+)%\s*loss\)", output, re.IGNORECASE)
     packet_loss = float(loss_match.group(1)) if loss_match else 100.0
 
-    # 2. Parse latency
+    # 2. Parse latency (only if host actually replied with RTT)
     latency_ms = None
     if packet_loss < 100.0:
         # Check for summary average: "Average = 14ms"
@@ -115,10 +113,11 @@ def ping_device(ip_address, count=None, timeout_sec=None, device_type="Workstati
                 times = [0.5 if op == "<" and float(val) <= 1.0 else float(val) for op, val in reply_matches]
                 latency_ms = round(sum(times) / len(times), 2)
 
-    # 3. Determine status
+    # 3. Determine real status (Windows prints 0% loss on "Destination host unreachable" with no RTT)
     if packet_loss >= 100.0 or latency_ms is None:
         status = "OFFLINE"
         latency_ms = None
+        packet_loss = 100.0
     elif packet_loss > 0.0:
         status = "DEGRADED"
     else:
@@ -191,6 +190,155 @@ def resolve_hostname(hostname):
         return socket.gethostbyname(hostname.strip())
     except OSError:
         return None
+
+
+def reverse_dns(ip_address):
+    """Performs reverse DNS lookup for an IP address. Returns hostname or None."""
+    if not ip_address:
+        return None
+    try:
+        host, _, _ = socket.gethostbyaddr(ip_address)
+        return host
+    except OSError:
+        return None
+
+
+def get_local_network_info():
+    """
+    Detects the machine's active local IPv4 address, /24 subnet prefix, and default gateway.
+    """
+    local_ip = None
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("8.8.8.8", 80))
+        local_ip = sock.getsockname()[0]
+        sock.close()
+    except OSError:
+        try:
+            local_ip = socket.gethostbyname(socket.gethostname())
+        except OSError:
+            local_ip = None
+
+    gateway_ip = None
+    try:
+        proc = subprocess.run(
+            ["ipconfig"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3
+        )
+        # Match Windows Default Gateway IPv4
+        gateways = re.findall(r"Default Gateway[^\r\n]*?:\s*(\d{1,3}(?:\.\d{1,3}){3})", proc.stdout)
+        if gateways:
+            gateway_ip = gateways[0]
+    except Exception:
+        pass
+
+    subnet_prefix = None
+    if local_ip and "." in local_ip:
+        parts = local_ip.split(".")
+        if len(parts) == 4:
+            subnet_prefix = ".".join(parts[:3])
+
+    return {
+        "local_ip": local_ip,
+        "gateway_ip": gateway_ip,
+        "subnet_prefix": subnet_prefix,
+        "subnet_cidr": f"{subnet_prefix}.0/24" if subnet_prefix else None
+    }
+
+
+def discover_local_network(max_workers=48):
+    """
+    Scans the active local /24 subnet using fast parallel ICMP pings + ARP table + reverse DNS
+    to discover real live devices currently connected to the network.
+    """
+    net_info = get_local_network_info()
+    prefix = net_info.get("subnet_prefix")
+    local_ip = net_info.get("local_ip")
+    gateway_ip = net_info.get("gateway_ip")
+
+    if not prefix:
+        return {"network": net_info, "hosts": []}
+
+    target_ips = [f"{prefix}.{i}" for i in range(1, 255)]
+    ping_results = {}
+
+    def _quick_ping(ip):
+        res = ping_device(ip, count=1, timeout_sec=0.35)
+        return ip, res
+
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = [pool.submit(_quick_ping, ip) for ip in target_ips]
+        for fut in as_completed(futures):
+            try:
+                ip, res = fut.result()
+                if res["status"] != "OFFLINE":
+                    ping_results[ip] = res
+            except Exception:
+                pass
+
+    # Read updated OS ARP table (includes hosts that didn't reply to ICMP but responded to ARP!)
+    ip_to_mac, _ = get_arp_mappings()
+
+    # Collect all real hosts in this subnet seen via ping or ARP
+    candidate_ips = set(ping_results.keys())
+    for arp_ip in ip_to_mac:
+        if arp_ip.startswith(f"{prefix}."):
+            candidate_ips.add(arp_ip)
+    if local_ip:
+        candidate_ips.add(local_ip)
+
+    existing_rows = database.fetch_all("SELECT ip_address, mac_address FROM devices")
+    existing_ips = {r["ip_address"] for r in existing_rows}
+    existing_macs = {normalize_mac(r.get("mac_address")) for r in existing_rows if r.get("mac_address")}
+
+    # Resolve hostnames in parallel so multiple unresponsive PTR lookups don't serialize
+    hostnames = {}
+    remote_ips = [ip for ip in candidate_ips if ip != local_ip]
+    if remote_ips:
+        with ThreadPoolExecutor(max_workers=min(16, len(remote_ips))) as rpool:
+            future_map = {rpool.submit(reverse_dns, ip): ip for ip in remote_ips}
+            for fut in as_completed(future_map):
+                rip = future_map[fut]
+                try:
+                    hostnames[rip] = fut.result()
+                except Exception:
+                    hostnames[rip] = None
+
+    discovered = []
+    for ip in sorted(candidate_ips, key=lambda s: tuple(int(p) for p in s.split("."))):
+        mac = ip_to_mac.get(ip)
+        res = ping_results.get(ip)
+        is_gateway = (ip == gateway_ip)
+        is_local = (ip == local_ip)
+        hostname = socket.gethostname() if is_local else hostnames.get(ip)
+
+        if is_gateway:
+            suggested_type = "Router"
+            suggested_name = hostname or "Network Gateway Router"
+        elif is_local:
+            suggested_type = "Server"
+            suggested_name = hostname or "This Computer"
+        else:
+            suggested_type = "Workstation"
+            suggested_name = hostname or f"Device {ip}"
+
+        discovered.append({
+            "ip_address": ip,
+            "hostname": hostname,
+            "mac_address": mac,
+            "latency_ms": res["latency_ms"] if res else None,
+            "status": res["status"] if res else "ONLINE (ARP)",
+            "is_gateway": is_gateway,
+            "is_local_host": is_local,
+            "suggested_name": suggested_name,
+            "suggested_type": suggested_type,
+            "already_registered": (ip in existing_ips) or (mac is not None and mac in existing_macs)
+        })
+
+    return {"network": net_info, "hosts": discovered}
 
 
 def _update_device_ip(dev_id, device_name, old_ip, new_ip, source_label):

@@ -32,15 +32,22 @@ _HOSTNAME_RE = re.compile(
 )
 
 
-def _is_valid_host(host):
-    """Validates an IPv4/IPv6 address or RFC-compliant hostname."""
-    if not host or any(ch.isspace() for ch in host):
-        return False
+def _is_ip_literal(host):
+    """Returns True if host is a literal IPv4 or IPv6 address."""
     try:
         ipaddress.ip_address(host)
         return True
     except ValueError:
-        return bool(_HOSTNAME_RE.match(host))
+        return False
+
+
+def _is_valid_host(host):
+    """Validates an IPv4/IPv6 address or RFC-compliant hostname."""
+    if not host or any(ch.isspace() for ch in host):
+        return False
+    if _is_ip_literal(host):
+        return True
+    return bool(_HOSTNAME_RE.match(host))
 
 
 @app.context_processor
@@ -217,20 +224,21 @@ def api_recent_metrics():
 
 @app.route("/api/devices", methods=["GET", "POST"])
 def api_devices():
-    """List all devices or register a new institutional device."""
+    """List all devices or register a new institutional device with real live verification."""
     if request.method == "POST":
         data = request.get_json() or request.form
         name = data.get("name", "").strip()
-        ip = data.get("ip_address", "").strip()
+        target = data.get("ip_address", "").strip()
         hostname = (data.get("hostname") or "").strip() or None
         raw_mac = (data.get("mac_address") or "").strip()
         dev_type = data.get("device_type", "Workstation").strip()
         location = data.get("location", "Institutional Lab").strip()
+        require_reachable = bool(data.get("require_reachable", False))
 
-        if not name or not ip:
-            return jsonify({"status": "error", "message": "Name and IP address are required."}), 400
+        if not name or not target:
+            return jsonify({"status": "error", "message": "Name and IP address (or hostname) are required."}), 400
 
-        if not _is_valid_host(ip):
+        if not _is_valid_host(target):
             return jsonify({"status": "error", "message": "Please enter a valid IP address or hostname."}), 400
 
         if hostname and not _is_valid_host(hostname):
@@ -242,20 +250,78 @@ def api_devices():
             if not mac_address:
                 return jsonify({"status": "error", "message": "Invalid MAC address format (use AA:BB:CC:DD:EE:FF)."}), 400
 
+        # If user entered a hostname into the primary target field, resolve it to a real IP
+        ip = target
+        if not _is_ip_literal(target):
+            if not hostname:
+                hostname = target
+            resolved_ip = monitor.resolve_hostname(target)
+            if resolved_ip:
+                ip = resolved_ip
+            elif require_reachable:
+                return jsonify({
+                    "status": "error",
+                    "message": f"Could not resolve hostname '{target}' on the network."
+                }), 422
+
         # Check for duplicate IP
         existing = database.fetch_one("SELECT id FROM devices WHERE ip_address = %s", (ip,))
         if existing:
             return jsonify({"status": "error", "message": f"Device with IP {ip} already exists."}), 409
 
-        sql = """
-            INSERT INTO devices (name, ip_address, hostname, mac_address, device_type, location, status)
-            VALUES (%s, %s, %s, %s, %s, %s, 'UNKNOWN')
+        # Execute real live probe to verify reachability and discover real metadata
+        probe = monitor.ping_device(ip, count=2, timeout_sec=1, device_type=dev_type)
+        if require_reachable and probe["status"] == "OFFLINE":
+            return jsonify({
+                "status": "error",
+                "message": (
+                    f"Host '{ip}' did not respond to ICMP ping (100% packet loss). "
+                    "Verify the device is online or uncheck 'Verify host is reachable'."
+                )
+            }), 422
+
+        if not hostname and _is_ip_literal(ip):
+            hostname = monitor.reverse_dns(ip)
+
+        if not mac_address and probe["status"] != "OFFLINE" and not ip.startswith("127.") and ip != "localhost":
+            ip_to_mac, _ = monitor.get_arp_mappings()
+            mac_address = ip_to_mac.get(ip)
+
+        engine = database.get_active_engine()
+        last_checked_expr = "CURRENT_TIMESTAMP" if engine == "mysql" else "datetime('now')"
+        sql = f"""
+            INSERT INTO devices (name, ip_address, hostname, mac_address, device_type, location, status, last_checked)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, {last_checked_expr})
         """
-        new_id = database.insert_and_get_id(sql, (name, ip, hostname, mac_address, dev_type, location))
-        return jsonify({"status": "success", "device_id": new_id, "message": "Device added successfully."}), 201
+        new_id = database.insert_and_get_id(
+            sql,
+            (name, ip, hostname, mac_address, dev_type, location, probe["status"])
+        )
+        database.execute_query(
+            "INSERT INTO metrics (device_id, latency_ms, packet_loss, status) VALUES (%s, %s, %s, %s)",
+            (new_id, probe["latency_ms"], probe["packet_loss"], probe["status"])
+        )
+
+        return jsonify({
+            "status": "success",
+            "device_id": new_id,
+            "ip_address": ip,
+            "hostname": hostname,
+            "mac_address": mac_address,
+            "probe_status": probe["status"],
+            "latency_ms": probe["latency_ms"],
+            "message": f"Device registered ({probe['status']})."
+        }), 201
 
     devices = database.fetch_all("SELECT * FROM devices ORDER BY id ASC")
     return jsonify(devices)
+
+
+@app.route("/api/devices/discover", methods=["POST"])
+def api_discover_devices():
+    """Scans the active local subnet to discover real online devices on the network."""
+    discovery = monitor.discover_local_network()
+    return jsonify({"status": "success", **discovery})
 
 
 @app.route("/api/devices/<int:device_id>", methods=["DELETE"])

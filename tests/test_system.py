@@ -111,9 +111,23 @@ class NetworkMonitoringSystemTests(unittest.TestCase):
         self.assertIsNone(res["latency_ms"])
         self.assertEqual(res["packet_loss"], 100.0)
 
+        # 5. General failure / Destination host unreachable must report real OFFLINE (never fake ONLINE)
+        for err_out in [
+            "General failure.\n",
+            "Reply from 192.168.1.50: Destination host unreachable.\nPackets: Sent = 3, Received = 3, Lost = 0 (0% loss),\n",
+        ]:
+            with patch("modules.monitor.subprocess.run", return_value=SimpleNamespace(stdout=err_out)):
+                res = monitor.ping_device("192.168.1.99")
+            self.assertEqual(res["status"], "OFFLINE")
+            self.assertIsNone(res["latency_ms"])
+            self.assertEqual(res["packet_loss"], 100.0)
+
     def test_detector_zscore_static_rules_and_cooldown(self):
-        dev = database.fetch_one("SELECT * FROM devices LIMIT 1")
-        dev_id = dev["id"]
+        dev_id = database.insert_and_get_id(
+            "INSERT INTO devices (name, ip_address, device_type, location, status) VALUES (%s, %s, %s, %s, %s)",
+            ("Local Server", "127.0.0.1", "Server", "Lab", "ONLINE"),
+        )
+        dev = database.fetch_one("SELECT * FROM devices WHERE id = %s", (dev_id,))
 
         # Seed stable baseline around 10ms with stdev >= 1.0
         for val in [8.0, 9.0, 10.0, 11.0, 12.0, 10.0]:
@@ -156,13 +170,41 @@ class NetworkMonitoringSystemTests(unittest.TestCase):
         res = self.client.post("/api/devices", json={"name": "Bad Host", "ip_address": "127.0.0.1 && dir"})
         self.assertEqual(res.status_code, 400)
 
-        # Accept valid IPv4
-        res = self.client.post(
-            "/api/devices",
-            json={"name": "Dept Printer", "ip_address": "10.0.0.55", "device_type": "Printer", "location": "Hall B"},
-        )
+        # Reject unreachable host when require_reachable=True
+        with patch(
+            "modules.monitor.ping_device",
+            return_value={"ip": "10.0.0.99", "latency_ms": None, "packet_loss": 100.0, "status": "OFFLINE"},
+        ):
+            blocked = self.client.post(
+                "/api/devices",
+                json={"name": "Fake Host", "ip_address": "10.0.0.99", "require_reachable": True},
+            )
+        self.assertEqual(blocked.status_code, 422)
+
+        # Accept valid reachable IPv4 and auto-learn MAC + reverse DNS
+        with patch(
+            "modules.monitor.ping_device",
+            return_value={"ip": "10.0.0.55", "latency_ms": 3.4, "packet_loss": 0.0, "status": "ONLINE"},
+        ), patch("modules.monitor.reverse_dns", return_value="printer-hallb.local"), patch(
+            "modules.monitor.get_arp_mappings",
+            return_value=({"10.0.0.55": "11:22:33:44:55:66"}, {"11:22:33:44:55:66": "10.0.0.55"}),
+        ):
+            res = self.client.post(
+                "/api/devices",
+                json={
+                    "name": "Dept Printer",
+                    "ip_address": "10.0.0.55",
+                    "device_type": "Printer",
+                    "location": "Hall B",
+                    "require_reachable": True,
+                },
+            )
         self.assertEqual(res.status_code, 201)
-        new_id = res.get_json()["device_id"]
+        body = res.get_json()
+        new_id = body["device_id"]
+        self.assertEqual(body["probe_status"], "ONLINE")
+        self.assertEqual(body["mac_address"], "11:22:33:44:55:66")
+        self.assertEqual(body["hostname"], "printer-hallb.local")
 
         # Reject duplicate IP
         dup = self.client.post("/api/devices", json={"name": "Dup", "ip_address": "10.0.0.55"})
@@ -173,15 +215,23 @@ class NetworkMonitoringSystemTests(unittest.TestCase):
         self.assertEqual(deleted.status_code, 200)
 
     def test_chart_alignment_simulation_and_csv_export(self):
+        d1 = database.insert_and_get_id(
+            "INSERT INTO devices (name, ip_address, device_type, location, status) VALUES (%s, %s, %s, %s, %s)",
+            ("Device One", "192.168.1.10", "Server", "Lab", "ONLINE"),
+        )
+        d2 = database.insert_and_get_id(
+            "INSERT INTO devices (name, ip_address, device_type, location, status) VALUES (%s, %s, %s, %s, %s)",
+            ("Device Two", "192.168.1.11", "Router", "Rack", "ONLINE"),
+        )
         # Seed 3 readings for device 1 and 1 reading for device 2 to verify alignment
         for val in [1.0, 2.0, 3.0]:
             database.execute_query(
                 "INSERT INTO metrics (device_id, latency_ms, packet_loss, status) VALUES (%s, %s, %s, %s)",
-                (1, val, 0.0, "ONLINE"),
+                (d1, val, 0.0, "ONLINE"),
             )
         database.execute_query(
             "INSERT INTO metrics (device_id, latency_ms, packet_loss, status) VALUES (%s, %s, %s, %s)",
-            (2, 5.0, 0.0, "ONLINE"),
+            (d2, 5.0, 0.0, "ONLINE"),
         )
 
         metrics_res = self.client.get("/api/metrics/recent")
@@ -194,9 +244,9 @@ class NetworkMonitoringSystemTests(unittest.TestCase):
         # Trigger live simulation with mocked ping
         with patch(
             "modules.monitor.ping_device",
-            return_value={"ip": "192.168.1.1", "latency_ms": 3.0, "packet_loss": 0.0, "status": "ONLINE"},
+            return_value={"ip": "192.168.1.11", "latency_ms": 3.0, "packet_loss": 0.0, "status": "ONLINE"},
         ):
-            sim_res = self.client.post("/api/simulate/2/spike")
+            sim_res = self.client.post(f"/api/simulate/{d2}/spike")
         self.assertEqual(sim_res.status_code, 200)
         self.assertIn("LATENCY_SPIKE", sim_res.get_json()["probe_result"]["triggered_alerts"])
 
@@ -245,16 +295,20 @@ class NetworkMonitoringSystemTests(unittest.TestCase):
         )
         self.assertEqual(bad_mac.status_code, 400)
 
-        # 2. Register phone with MAC address
-        ok_res = self.client.post(
-            "/api/devices",
-            json={
-                "name": "Lab Phone",
-                "ip_address": "172.16.0.20",
-                "mac_address": "aa-bb-cc-dd-ee-01",
-                "device_type": "Workstation",
-            },
-        )
+        # 2. Register phone with MAC address (mock initial probe)
+        with patch(
+            "modules.monitor.ping_device",
+            return_value={"ip": "172.16.0.20", "latency_ms": None, "packet_loss": 100.0, "status": "OFFLINE"},
+        ), patch("modules.monitor.reverse_dns", return_value=None):
+            ok_res = self.client.post(
+                "/api/devices",
+                json={
+                    "name": "Lab Phone",
+                    "ip_address": "172.16.0.20",
+                    "mac_address": "aa-bb-cc-dd-ee-01",
+                    "device_type": "Workstation",
+                },
+            )
         self.assertEqual(ok_res.status_code, 201)
         phone_id = ok_res.get_json()["device_id"]
         phone = database.fetch_one("SELECT * FROM devices WHERE id = %s", (phone_id,))
@@ -284,10 +338,14 @@ class NetworkMonitoringSystemTests(unittest.TestCase):
         self.assertEqual(ip_alert["severity"], "INFO")
 
         # 3. Hostname-based IP update
-        host_res = self.client.post(
-            "/api/devices",
-            json={"name": "DHCP Laptop", "ip_address": "192.168.1.80", "hostname": "laptop.local"},
-        )
+        with patch(
+            "modules.monitor.ping_device",
+            return_value={"ip": "192.168.1.80", "latency_ms": 2.0, "packet_loss": 0.0, "status": "ONLINE"},
+        ), patch("modules.monitor.get_arp_mappings", return_value=({}, {})):
+            host_res = self.client.post(
+                "/api/devices",
+                json={"name": "DHCP Laptop", "ip_address": "192.168.1.80", "hostname": "laptop.local"},
+            )
         self.assertEqual(host_res.status_code, 201)
         laptop_id = host_res.get_json()["device_id"]
         laptop = database.fetch_one("SELECT * FROM devices WHERE id = %s", (laptop_id,))
@@ -301,6 +359,37 @@ class NetworkMonitoringSystemTests(unittest.TestCase):
         self.assertEqual(laptop_probe["ip"], "192.168.1.95")
         updated_laptop = database.fetch_one("SELECT * FROM devices WHERE id = %s", (laptop_id,))
         self.assertEqual(updated_laptop["ip_address"], "192.168.1.95")
+
+    def test_network_discovery_endpoint(self):
+        fake_discovery = {
+            "network": {
+                "local_ip": "192.168.1.50",
+                "gateway_ip": "192.168.1.1",
+                "subnet_prefix": "192.168.1",
+                "subnet_cidr": "192.168.1.0/24",
+            },
+            "hosts": [
+                {
+                    "ip_address": "192.168.1.1",
+                    "hostname": "router.lan",
+                    "mac_address": "AA:BB:CC:DD:EE:FF",
+                    "latency_ms": 2.0,
+                    "status": "ONLINE",
+                    "is_gateway": True,
+                    "is_local_host": False,
+                    "suggested_name": "router.lan",
+                    "suggested_type": "Router",
+                    "already_registered": False,
+                }
+            ],
+        }
+        with patch("modules.monitor.discover_local_network", return_value=fake_discovery):
+            res = self.client.post("/api/devices/discover")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(len(data["hosts"]), 1)
+        self.assertEqual(data["hosts"][0]["ip_address"], "192.168.1.1")
 
 
 if __name__ == "__main__":

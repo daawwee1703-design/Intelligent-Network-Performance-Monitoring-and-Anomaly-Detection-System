@@ -150,6 +150,16 @@ function updateMonitoredHostsList(devices) {
     const container = document.getElementById("monitored-hosts-list");
     if (!container || !Array.isArray(devices)) return;
 
+    if (devices.length === 0) {
+        container.innerHTML = `
+            <div class="text-center text-muted py-4 px-3">
+                <i class="bi bi-hdd-network fs-3 d-block mb-1"></i>
+                No devices registered yet. <a href="/devices">Scan or register real devices</a>.
+            </div>
+        `;
+        return;
+    }
+
     container.innerHTML = devices.map(d => `
         <div class="list-group-item d-flex justify-content-between align-items-center py-3">
             <div>
@@ -240,6 +250,12 @@ async function triggerSimulation(action) {
     if (!select || !feedback) return;
 
     const deviceId = select.value;
+    if (!deviceId) {
+        feedback.style.display = "block";
+        feedback.className = "mt-3 alert alert-warning py-2 small";
+        feedback.textContent = "Please register at least one real device first on the Devices page.";
+        return;
+    }
     const deviceName = select.options[select.selectedIndex].text;
 
     feedback.style.display = "block";

@@ -117,9 +117,13 @@
                 <div class="mb-3">
                     <label class="form-label small fw-semibold text-secondary">Target Monitored Device:</label>
                     <select class="form-select form-select-sm" id="sim-target-device">
-                        {% for d in devices %}
-                            <option value="{{ d.id }}">{{ d.name }} ({{ d.ip_address }})</option>
-                        {% endfor %}
+                        {% if devices %}
+                            {% for d in devices %}
+                                <option value="{{ d.id }}">{{ d.name }} ({{ d.ip_address }})</option>
+                            {% endfor %}
+                        {% else %}
+                            <option value="">No devices registered yet</option>
+                        {% endif %}
                     </select>
                 </div>
                 <div class="d-grid gap-2">
@@ -214,25 +218,32 @@
             </div>
             <div class="card-body p-0">
                 <div class="list-group list-group-flush" id="monitored-hosts-list">
-                    {% for d in devices %}
-                        <div class="list-group-item d-flex justify-content-between align-items-center py-3">
-                            <div>
-                                <div class="fw-semibold">{{ d.name }}</div>
-                                <small class="text-muted">{{ d.ip_address }} &bull; {{ d.device_type }}</small>
+                    {% if devices %}
+                        {% for d in devices %}
+                            <div class="list-group-item d-flex justify-content-between align-items-center py-3">
+                                <div>
+                                    <div class="fw-semibold">{{ d.name }}</div>
+                                    <small class="text-muted">{{ d.ip_address }} &bull; {{ d.device_type }}</small>
+                                </div>
+                                <div>
+                                    {% if d.status == 'ONLINE' %}
+                                        <span class="badge bg-success-subtle text-success border border-success">ONLINE</span>
+                                    {% elif d.status == 'DEGRADED' %}
+                                        <span class="badge bg-warning-subtle text-warning border border-warning">DEGRADED</span>
+                                    {% elif d.status == 'OFFLINE' %}
+                                        <span class="badge bg-danger-subtle text-danger border border-danger">OFFLINE</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary-subtle text-secondary border border-secondary">UNKNOWN</span>
+                                    {% endif %}
+                                </div>
                             </div>
-                            <div>
-                                {% if d.status == 'ONLINE' %}
-                                    <span class="badge bg-success-subtle text-success border border-success">ONLINE</span>
-                                {% elif d.status == 'DEGRADED' %}
-                                    <span class="badge bg-warning-subtle text-warning border border-warning">DEGRADED</span>
-                                {% elif d.status == 'OFFLINE' %}
-                                    <span class="badge bg-danger-subtle text-danger border border-danger">OFFLINE</span>
-                                {% else %}
-                                    <span class="badge bg-secondary-subtle text-secondary border border-secondary">UNKNOWN</span>
-                                {% endif %}
-                            </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="text-center text-muted py-4 px-3">
+                            <i class="bi bi-hdd-network fs-3 d-block mb-1"></i>
+                            No devices registered yet. <a href="{{ url_for('devices_page') }}">Scan or register real devices</a>.
                         </div>
-                    {% endfor %}
+                    {% endif %}
                 </div>
             </div>
         </div>

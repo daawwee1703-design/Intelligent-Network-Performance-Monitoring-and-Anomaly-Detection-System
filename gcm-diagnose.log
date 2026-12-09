@@ -1,0 +1,181 @@
+﻿Diagnose log at 2026-12-07T11:46:54Z
+
+AppPath: C:\Program Files\Git\ucrt64\bin\git-credential-manager.exe
+InstallDir: C:\Program Files\Git\ucrt64\bin\
+Version: 2.9.1+6760f0ef069c994aa2bb1d703fb374986ee82a3e
+
+------------
+Diagnostic: Environment
+Skipped: False
+Success: True
+Exception: None
+Log:
+OSType: Windows
+OSVersion: 10.0 (build 26200)
+Reading environment variables... OK
+ Variables:
+OneDriveConsumer=C:\Users\daaww\OneDrive
+ProgramFiles(x86)=C:\Program Files (x86)
+MSYSTEM=UCRT64
+ProgramW6432=C:\Program Files
+PROCESSOR_IDENTIFIER=Intel64 Family 6 Model 78 Stepping 3, GenuineIntel
+TMP=C:\Users\daaww\AppData\Local\Temp
+PROCESSOR_ARCHITECTURE=AMD64
+Path=C:/Program Files/Git/ucrt64/libexec/git-core;C:\Program Files\Git\ucrt64\bin;C:\Program Files\Git\usr\bin;C:\Users\daaww\bin;C:\Users\daaww\AppData\Roaming\Antigravity\bin;C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0\;C:\Windows\System32\OpenSSH\;C:\Program Files\Git\cmd;C:\Users\daaww\AppData\Local\Programs\Python\Python314\Scripts\;C:\Users\daaww\AppData\Local\Programs\Python\Python314\;C:\Users\daaww\AppData\Local\Programs\Python\Launcher\;C:\Users\daaww\AppData\Local\Microsoft\WindowsApps;
+USERPROFILE=C:\Users\daaww
+AGY_BROWSER_ACTIVE_PORT_FILE=C:\Users\daaww\AppData\Roaming\Antigravity\DevToolsActivePort
+PROCESSOR_REVISION=4e03
+TEMP=C:\Users\daaww\AppData\Local\Temp
+FPS_BROWSER_APP_PROFILE_STRING=Internet Explorer
+FPS_BROWSER_USER_PROFILE_STRING=Default
+LOGONSERVER=\\DAWIT
+TERM=xterm-256color
+USERNAME=daaww
+SystemRoot=C:\Windows
+EFC_2420_1592913036=1
+AGY_BROWSER_WS_URL=ws://127.0.0.1:59338/devtools/browser/5ee70a04-f673-4ca9-9789-7ec85d362810
+PLINK_PROTOCOL=ssh
+OneDrive=C:\Users\daaww\OneDrive
+USERDOMAIN_ROAMINGPROFILE=DAWIT
+CommonProgramFiles=C:\Program Files\Common Files
+ZES_ENABLE_SYSMAN=1
+ProgramData=C:\ProgramData
+LC_CTYPE=C.UTF-8
+HOMEPATH=\Users\daaww
+COMPUTERNAME=DAWIT
+ALLUSERSPROFILE=C:\ProgramData
+CommonProgramW6432=C:\Program Files\Common Files
+GIT_EXEC_PATH=C:/Program Files/Git/ucrt64/libexec/git-core
+SESSIONNAME=Console
+DriverData=C:\Windows\System32\Drivers\DriverData
+EFC_2420_4126798990=1
+windir=C:\Windows
+GIT_TRACE2_PARENT_SID=adc9422c-a33b-4826-b3bc-d94488a7618d
+SystemDrive=C:
+NUMBER_OF_PROCESSORS=4
+OS=Windows_NT
+ProgramFiles=C:\Program Files
+ComSpec=C:\Windows\system32\cmd.exe
+HOMEDRIVE=C:
+CHROME_DEVTOOLS_MCP_JS=C:\Users\daaww\AppData\Local\Programs\antigravity\resources\app.asar.unpacked\node_modules\chrome-devtools-mcp\build\src\bin\chrome-devtools-mcp.js
+PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC;.CPL
+HOME=C:\Users\daaww
+PSModulePath=C:\Users\daaww\Documents\WindowsPowerShell\Modules;C:\Program Files\WindowsPowerShell\Modules;C:\Windows\system32\WindowsPowerShell\v1.0\Modules
+TMPDIR=C:\Users\daaww\AppData\Local\Temp
+APPDATA=C:\Users\daaww\AppData\Roaming
+USERDOMAIN=DAWIT
+PROCESSOR_LEVEL=6
+LOCALAPPDATA=C:\Users\daaww\AppData\Local
+CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+PUBLIC=C:\Users\Public
+
+
+------------
+Diagnostic: File system
+Skipped: False
+Success: True
+Exception: None
+Log:
+Temporary directory is 'C:\Users\daaww\AppData\Local\Temp\'...
+Checking basic file I/O...
+Writing to temporary file 'C:\Users\daaww\AppData\Local\Temp\7e2a4c8fa398d5461b42d2bd'... OK
+Reading from temporary file 'C:\Users\daaww\AppData\Local\Temp\7e2a4c8fa398d5461b42d2bd'... OK
+Deleting temporary file 'C:\Users\daaww\AppData\Local\Temp\7e2a4c8fa398d5461b42d2bd'... OK
+Testing IFileSystem instance...
+UserHomePath: C:\Users\daaww
+UserDataDirectoryPath: C:\Users\daaww\.gcm
+GetCurrentDirectory(): C:\Users\daaww\Downloads\NetworkMonitoringSystem
+
+------------
+Diagnostic: Networking
+Skipped: False
+Success: True
+Exception: None
+Log:
+Checking networking and HTTP stack...
+Creating HTTP client... OK
+IsNetworkAvailable: True
+Sending HEAD request to http://example.com... OK
+Sending HEAD request to https://example.com... OK
+Acquiring free TCP port... OK
+Testing local HTTP loopback connections...
+Creating new HTTP listener for http://localhost:63029/... OK
+Waiting for loopback connection... OK
+Writing response... OK
+Waiting for response data... OK
+Loopback connection data OK
+
+------------
+Diagnostic: Git
+Skipped: False
+Success: True
+Exception: None
+Log:
+Getting Git version... OK
+Git version is '2.56.0.windows.4'
+Locating current repository...Git repository at 'C:/Users/daaww/Downloads/NetworkMonitoringSystem/.git'
+ OK
+Listing all Git configuration... OK
+Git configuration:
+file:C:/Program Files/Git/etc/gitconfig	diff.astextplain.textconv=astextplain
+file:C:/Program Files/Git/etc/gitconfig	filter.lfs.clean=git-lfs clean -- %f
+file:C:/Program Files/Git/etc/gitconfig	filter.lfs.smudge=git-lfs smudge -- %f
+file:C:/Program Files/Git/etc/gitconfig	filter.lfs.process=git-lfs filter-process
+file:C:/Program Files/Git/etc/gitconfig	filter.lfs.required=true
+file:C:/Program Files/Git/etc/gitconfig	http.sslbackend=openssl
+file:C:/Program Files/Git/etc/gitconfig	http.sslcainfo=C:/Program Files/Git/ucrt64/etc/ssl/certs/ca-bundle.crt
+file:C:/Program Files/Git/etc/gitconfig	core.autocrlf=true
+file:C:/Program Files/Git/etc/gitconfig	core.fscache=true
+file:C:/Program Files/Git/etc/gitconfig	core.symlinks=false
+file:C:/Program Files/Git/etc/gitconfig	pull.rebase=false
+file:C:/Program Files/Git/etc/gitconfig	credential.helper=manager
+file:C:/Program Files/Git/etc/gitconfig	credential.https://dev.azure.com.usehttppath=true
+file:C:/Program Files/Git/etc/gitconfig	init.defaultbranch=main
+file:C:/Users/daaww/.gitconfig	user.name=daawwee1703
+file:C:/Users/daaww/.gitconfig	user.email=daawwee1703@gmail.com
+file:C:/Users/daaww/.gitconfig	credential.helper=manager
+file:C:/Users/daaww/.gitconfig	credential.githubauthmodes=device
+file:.git/config	core.repositoryformatversion=0
+file:.git/config	core.filemode=false
+file:.git/config	core.bare=false
+file:.git/config	core.logallrefupdates=true
+file:.git/config	core.symlinks=false
+file:.git/config	core.ignorecase=true
+file:.git/config	remote.origin.url=https://github.com/daawwee1703-design/Intelligent-Network-Performance-Monitoring-and-Anomaly-Detection-System.git
+file:.git/config	remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+
+
+------------
+Diagnostic: Credential storage
+Skipped: False
+Success: True
+Exception: None
+Log:
+ICredentialStore instance is of type: CredentialStore
+Writing test credential... OK
+Reading test credential... OK
+Deleting test credential... OK
+
+------------
+Diagnostic: Microsoft authentication (AAD/MSA)
+Skipped: False
+Success: True
+Exception: None
+Log:
+Broker is not enabled.
+Gathering MSAL token cache data... OK
+CacheDirectory: C:\Users\daaww\AppData\Local\.IdentityService
+CacheFileName: msal.cache
+CacheFilePath: C:\Users\daaww\AppData\Local\.IdentityService\msal.cache
+Creating cache helper... OK
+Verifying MSAL token cache persistence... OK
+
+------------
+Diagnostic: GitHub API
+Skipped: False
+Success: True
+Exception: None
+Log:
+Using 'https://github.com/' as API target.
+Querying '/meta' endpoint... OK
+
