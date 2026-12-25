@@ -244,41 +244,4 @@ async function resolveAlert(alertId) {
     }
 }
 
-async function triggerSimulation(action) {
-    const select = document.getElementById("sim-target-device");
-    const feedback = document.getElementById("sim-feedback");
-    if (!select || !feedback) return;
 
-    const deviceId = select.value;
-    if (!deviceId) {
-        feedback.style.display = "block";
-        feedback.className = "mt-3 alert alert-warning py-2 small";
-        feedback.textContent = "Please register at least one real device first on the Devices page.";
-        return;
-    }
-    const deviceName = select.options[select.selectedIndex].text;
-
-    feedback.style.display = "block";
-    feedback.className = "mt-3 alert alert-info py-2 small";
-    feedback.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Injecting ${action} simulation into ${deviceName}...`;
-
-    try {
-        const res = await fetch(`/api/simulate/${deviceId}/${action}`, { method: "POST" });
-        const data = await res.json();
-        if (data.status === "success") {
-            feedback.className = "mt-3 alert alert-warning py-2 small fw-semibold";
-            const alertTriggered = data.probe_result.triggered_alerts.length > 0;
-            const alertText = alertTriggered ? `[Triggered Alert: ${data.probe_result.triggered_alerts.join(', ')}]` : '';
-            feedback.innerHTML = `&check; ${data.message} ${alertText} Watch the chart & alert table update!`;
-
-            // Immediately trigger dashboard refresh
-            setTimeout(updateDashboardData, 800);
-        } else {
-            feedback.className = "mt-3 alert alert-danger py-2 small";
-            feedback.textContent = data.message || "Simulation failed.";
-        }
-    } catch (e) {
-        feedback.className = "mt-3 alert alert-danger py-2 small";
-        feedback.textContent = "Error: " + e.message;
-    }
-}

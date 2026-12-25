@@ -22,6 +22,9 @@
                 <option value="resolved" {% if selected_status == 'resolved' %}selected{% endif %}>Resolved Only</option>
             </select>
         </form>
+        <button class="btn btn-sm btn-outline-danger" onclick="clearAllAlerts()">
+            <i class="bi bi-trash me-1"></i> Clear Logs
+        </button>
         <a href="{{ url_for('api_export_alerts', severity=selected_severity, status=selected_status) }}" class="btn btn-sm btn-outline-primary">
             <i class="bi bi-download me-1"></i> Export CSV
         </a>
@@ -125,6 +128,26 @@
 
 {% block scripts %}
 <script>
+async function clearAllAlerts() {
+    if (!confirm("Are you sure you want to clear all anomaly incident logs?")) return;
+    try {
+        const response = await fetch('/api/alerts/clear', { method: "POST" });
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+            const text = await response.text();
+            throw new Error(`Server returned non-JSON response (${response.status} ${response.statusText}): ${text.substring(0, 100)}`);
+        }
+        const data = await response.json();
+        if (response.ok && data.status === "success") {
+            window.location.reload();
+        } else {
+            alert(data.message || "Failed to clear logs.");
+        }
+    } catch (e) {
+        alert("Failed to clear alerts: " + e.message);
+    }
+}
+
 async function resolveAlertInLog(alertId) {
     try {
         const response = await fetch(`/api/alerts/${alertId}/resolve`, { method: "POST" });

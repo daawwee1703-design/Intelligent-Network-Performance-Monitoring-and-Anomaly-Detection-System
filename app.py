@@ -21,6 +21,17 @@ app.config['SECRET_KEY'] = config.SECRET_KEY
 # Ensure database is initialized
 database.init_db()
 
+# Initial startup ping for all registered devices
+def _startup_ping_all():
+    try:
+        devices = database.fetch_all("SELECT * FROM devices")
+        for dev in devices:
+            monitor.probe_and_record(dev)
+    except Exception:
+        pass
+
+_startup_ping_all()
+
 # Start background monitor worker (can be disabled via env var during unit tests)
 if os.environ.get("DISABLE_BACKGROUND_MONITOR") != "1":
     monitor.start_background_monitor(config.MONITOR_INTERVAL_SECONDS)
@@ -62,16 +73,8 @@ def inject_globals():
 
 @app.route("/")
 def index():
-    """Main System Dashboard page."""
-    devices = database.fetch_all("SELECT * FROM devices ORDER BY name ASC")
-    active_alerts = database.fetch_all("""
-        SELECT a.*, d.name AS device_name, d.ip_address 
-        FROM alerts a
-        JOIN devices d ON a.device_id = d.id
-        WHERE a.is_resolved = 0
-        ORDER BY a.created_at DESC LIMIT 10
-    """)
-    return render_template("index.html", devices=devices, active_alerts=active_alerts)
+    """System status page."""
+    return render_template("index.html")
 
 
 @app.route("/devices")
@@ -123,44 +126,6 @@ def alerts_page():
     )
 
 
-# -------------------------------------------------------------------
-# REST API Endpoints (Consumed by Frontend & Chart.js)
-# -------------------------------------------------------------------
-
-@app.route("/api/summary", methods=["GET"])
-def api_summary():
-    """Returns high-level statistics for the dashboard metric cards."""
-    devices = database.fetch_all("SELECT status FROM devices")
-    total_devices = len(devices)
-    online_count = sum(1 for d in devices if d['status'] == 'ONLINE')
-    offline_count = sum(1 for d in devices if d['status'] == 'OFFLINE')
-    degraded_count = sum(1 for d in devices if d['status'] == 'DEGRADED')
-
-    active_alerts_row = database.fetch_one("SELECT COUNT(*) as count FROM alerts WHERE is_resolved = 0")
-    active_alerts = active_alerts_row['count'] if active_alerts_row else 0
-
-    # Calculate average latency across all recent successful pings (last 20)
-    recent_metrics = database.fetch_all("""
-        SELECT latency_ms FROM metrics 
-        WHERE latency_ms IS NOT NULL AND status != 'OFFLINE'
-        ORDER BY id DESC LIMIT 20
-    """)
-    if recent_metrics:
-        avg_latency = round(sum(m['latency_ms'] for m in recent_metrics) / len(recent_metrics), 1)
-    else:
-        avg_latency = 0.0
-
-    return jsonify({
-        "total_devices": total_devices,
-        "online_count": online_count,
-        "offline_count": offline_count,
-        "degraded_count": degraded_count,
-        "active_alerts": active_alerts,
-        "avg_latency_ms": avg_latency,
-        "db_engine": database.get_active_engine().upper()
-    })
-
-
 @app.route("/api/metrics/recent", methods=["GET"])
 def api_recent_metrics():
     """
@@ -173,17 +138,15 @@ def api_recent_metrics():
         "datasets": []
     }
 
-    # Distinct palette colors for Chart.js lines
     colors = [
-        {"border": "#0d6efd", "bg": "rgba(13, 110, 253, 0.1)"},   # Blue
-        {"border": "#198754", "bg": "rgba(25, 135, 84, 0.1)"},    # Green
-        {"border": "#fd7e14", "bg": "rgba(253, 126, 20, 0.1)"},   # Orange
-        {"border": "#6f42c1", "bg": "rgba(111, 66, 193, 0.1)"},   # Purple
-        {"border": "#0dcaf0", "bg": "rgba(13, 202, 240, 0.1)"},   # Cyan
-        {"border": "#d63384", "bg": "rgba(214, 51, 132, 0.1)"}    # Pink
+        {"border": "#0d6efd", "bg": "rgba(13, 110, 253, 0.1)"},
+        {"border": "#198754", "bg": "rgba(25, 135, 84, 0.1)"},
+        {"border": "#fd7e14", "bg": "rgba(253, 126, 20, 0.1)"},
+        {"border": "#6f42c1", "bg": "rgba(111, 66, 193, 0.1)"},
+        {"border": "#0dcaf0", "bg": "rgba(13, 202, 240, 0.1)"},
+        {"border": "#d63384", "bg": "rgba(214, 51, 132, 0.1)"}
     ]
 
-    # Fetch up to the last 15 readings per device and right-align along the latest timeline
     device_series = []
     max_points = 0
     longest_timestamps = []
@@ -204,7 +167,6 @@ def api_recent_metrics():
 
     for idx, (dev, metrics) in enumerate(device_series):
         points = [m['latency_ms'] if m['latency_ms'] is not None else 0 for m in metrics]
-        # Left-pad shorter histories with None so all series align at the latest timestamps
         if len(points) < max_points:
             points = [None] * (max_points - len(points)) + points
 
@@ -318,19 +280,29 @@ def api_devices():
 
 
 @app.route("/api/devices/discover", methods=["POST"])
+@app.route("/api/devices/discover", methods=["POST"])
 def api_discover_devices():
     """Scans the active local subnet to discover real online devices on the network."""
     discovery = monitor.discover_local_network()
     return jsonify({"status": "success", **discovery})
 
 
-@app.route("/api/devices/<int:device_id>", methods=["DELETE"])
-def api_delete_device(device_id):
-    """Deletes a device and cascades to its metrics and alerts."""
-    database.execute_query("DELETE FROM devices WHERE id = %s", (device_id,))
-    return jsonify({"status": "success", "message": f"Device #{device_id} deleted."})
+@app.route("/api/devices/<int:device_id>", methods=["DELETE", "PUT"])
+def api_device_action(device_id):
+    """Handles updating or deleting a specific device."""
+    if request.method == "DELETE":
+        database.execute_query("DELETE FROM devices WHERE id = %s", (device_id,))
+        return jsonify({"status": "success", "message": f"Device #{device_id} deleted."})
+    else:
+        data = request.get_json() or request.form
+        name = data.get("name", "").strip()
+        if not name:
+            return jsonify({"status": "error", "message": "Device name is required."}), 400
+        database.execute_query("UPDATE devices SET name = %s WHERE id = %s", (name, device_id))
+        return jsonify({"status": "success", "message": "Device updated successfully."})
 
 
+@app.route("/api/devices/<int:device_id>/ping", methods=["POST"])
 @app.route("/api/devices/<int:device_id>/ping", methods=["POST"])
 def api_ping_device(device_id):
     """Triggers an immediate on-demand probe for a single device."""
@@ -343,6 +315,7 @@ def api_ping_device(device_id):
 
 
 @app.route("/api/alerts/active", methods=["GET"])
+@app.route("/api/alerts/active", methods=["GET"])
 def api_active_alerts():
     """Returns active unresolved alerts for live dashboard updates."""
     alerts = _query_alerts(status="active", limit=10)
@@ -350,6 +323,13 @@ def api_active_alerts():
         if alert.get("created_at") is not None:
             alert["created_at"] = str(alert["created_at"])
     return jsonify(alerts)
+
+
+@app.route("/api/alerts/clear", methods=["POST"])
+def api_clear_alerts():
+    """Clears all anomaly alerts from the logs."""
+    database.execute_query("DELETE FROM alerts")
+    return jsonify({"status": "success", "message": "All alert logs cleared."})
 
 
 @app.route("/api/alerts/export", methods=["GET"])
@@ -395,30 +375,30 @@ def api_resolve_alert(alert_id):
     return jsonify({"status": "success", "message": f"Alert #{alert_id} resolved."})
 
 
-@app.route("/api/simulate/<int:device_id>/<string:action>", methods=["POST"])
-def api_simulate_anomaly(device_id, action):
-    """
-    Demonstration helper endpoint:
-    Action can be 'spike' (latency jump to ~300ms) or 'drop' (100% loss / host down).
-    Injects the anomaly and immediately probes the device to display the alert live!
-    """
+@app.route("/api/interfaces", methods=["GET"])
+def api_interfaces():
+    """Returns local network interface statuses."""
+    return jsonify(monitor.get_interface_status())
+@app.route("/api/device/<int:device_id>/metrics", methods=["GET"])
+def api_device_metrics(device_id):
+    """Returns historical latency, packet loss, and specific device interface status."""
     dev = database.fetch_one("SELECT * FROM devices WHERE id = %s", (device_id,))
-    if not dev:
-        return jsonify({"status": "error", "message": "Device not found."}), 404
-
-    anomaly_type = "spike" if action == "spike" else "drop"
-    monitor.inject_anomaly(device_id, anomaly_type=anomaly_type, duration_seconds=30)
+    metrics = database.fetch_all("""
+        SELECT latency_ms, packet_loss, status, timestamp 
+        FROM metrics 
+        WHERE device_id = %s 
+        ORDER BY timestamp DESC LIMIT 50
+    """, (device_id,))
     
-    # Run immediate probe to reflect on dashboard
-    probe_result = monitor.probe_and_record(dev)
+    for m in metrics:
+        if m.get("timestamp"):
+            m["timestamp"] = str(m["timestamp"])
+            
+    interfaces = monitor.get_device_interface_status(dev) if dev else {}
+    return jsonify({"metrics": metrics, "interfaces": interfaces})
 
-    return jsonify({
-        "status": "success",
-        "action": action,
-        "device": dev['name'],
-        "probe_result": probe_result,
-        "message": f"Simulated {action} anomaly injected for {dev['name']}."
-    })
+
+
 
 
 if __name__ == "__main__":
