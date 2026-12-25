@@ -141,12 +141,9 @@
                     <div class="mb-3">
                         <label class="form-label fw-semibold">Device Type</label>
                         <select class="form-select" id="dev-type">
-                            <option value="Router">Router / Gateway</option>
-                            <option value="Switch">Managed Switch</option>
-                            <option value="Server">Institutional Server</option>
-                            <option value="Workstation" selected>Lab Workstation</option>
-                            <option value="Access Point">Wireless AP</option>
-                            <option value="Printer">Network Printer</option>
+                            <option value="Router">Router</option>
+                            <option value="Switch">Switches</option>
+                            <option value="LAB desktop computer" selected>LAB desktop computer</option>
                         </select>
                     </div>
                     <div class="mb-3">
@@ -290,8 +287,19 @@ async function registerDiscovered(idx) {
     if (!host) return;
 
     const customName = prompt("Edit device name before registering:", host.suggested_name);
-    if (customName === null) return; // User cancelled
+    if (customName === null) return;
     const finalName = customName.trim() || host.suggested_name;
+
+    const devTypeOptions = ["Router", "Switch", "LAB desktop computer"];
+    let defaultType = host.is_gateway ? "Router" : "LAB desktop computer";
+    let chosenType = prompt("Select device type:\n1. Router\n2. Switch\n3. LAB desktop computer", defaultType);
+    if (chosenType === null) return;
+    
+    let devType = "LAB desktop computer";
+    const lower = chosenType.trim().toLowerCase();
+    if (lower.includes("router") || lower === "1") devType = "Router";
+    else if (lower.includes("switch") || lower === "2") devType = "Switch";
+    else if (lower.includes("lab") || lower.includes("desktop") || lower.includes("computer") || lower === "3") devType = "LAB desktop computer";
 
     const btn = document.getElementById(`disc-add-${idx}`);
     if (btn) {
@@ -307,8 +315,8 @@ async function registerDiscovered(idx) {
                 ip_address: host.ip_address,
                 hostname: host.hostname || "",
                 mac_address: host.mac_address || "",
-                device_type: host.suggested_type || "Workstation",
-                location: host.is_gateway ? "Main Network Rack" : "Local Network",
+                device_type: devType,
+                location: host.is_gateway ? "Main Network Rack" : "Institutional Lab",
                 require_reachable: false
             })
         });

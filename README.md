@@ -1,4 +1,4 @@
-# Intelligent Network Performance Monitoring and Anomaly Detection System for Small Institutional Networks
+# Network Performance Monitoring and Anomaly Detection System for Small Institutional Networks
 
 This project designed to help network administrator to monitor and receive alerts of network problems before a user report them this helps newtork administrator of small institutional networks to fix the problems early.
 
@@ -12,14 +12,14 @@ Built with **Python**,  **MySQL**, **HTML5/CSS3/JavaScript**, and
 
 ---
 
-## K Project Features
+## Key Project Features
 
 1. **Automated Continuous Network Monitoring**:
    * Probes institutional hosts via ICMP ping every 5 seconds.
    * Tracks **Round-Trip Time (Latency in ms)**, **Packet Loss percentage**, and **Host Availability (ONLINE / DEGRADED / OFFLINE)**.
 2. **Dual-Layer Intelligent Anomaly Detection**:
    * **Rule-based Thresholds**: Identifies complete host outages (`100% loss`), degraded packet loss (`>20%`), and latency spikes (`>80ms` warning, `>180ms` critical).
-   * **Dynamic Baseline Z-Score Detection**: Calculates moving mean ($\mu$) and standard deviation ($\sigma$) over past readings. Flags abnormal latency ($Z \ge 2.5$) even when latency is below static thresholds.
+   * **Median Absolute Deviation(MAD)*: Calculates moving mean ($\mu$) and standard deviation ($\sigma$) over past readings. Flags abnormal latency ($Z \ge 2.5$) even when latency is below static thresholds.
    * **Alert De-Duplication**: Prevents alert flooding during sustained incidents.
 3. **Interactive Web Dashboard**:
    * Overview cards: Total Devices, Online Status, Active Anomalies, Average Latency.

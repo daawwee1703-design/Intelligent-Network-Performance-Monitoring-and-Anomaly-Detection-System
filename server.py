@@ -28,6 +28,7 @@ class NetPulseHandler(BaseHTTPRequestHandler):
             parts = path.split("/")
             try:
                 device_id = int(parts[3])
+                dev = database.fetch_one("SELECT * FROM devices WHERE id = %s", (device_id,))
                 metrics = database.fetch_all("""
                     SELECT latency_ms, packet_loss, status, timestamp
                     FROM metrics
@@ -37,7 +38,7 @@ class NetPulseHandler(BaseHTTPRequestHandler):
                 for m in metrics:
                     if m.get("timestamp"):
                         m["timestamp"] = str(m["timestamp"])
-                interfaces = monitor.get_interface_status()
+                interfaces = monitor.get_device_interface_status(dev) if dev else {}
                 self.send_json({"metrics": metrics, "interfaces": interfaces})
             except Exception as e:
                 self.send_json({"status": "error", "message": str(e)}, 400)
