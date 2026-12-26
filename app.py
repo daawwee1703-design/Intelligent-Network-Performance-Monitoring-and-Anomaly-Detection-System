@@ -153,8 +153,8 @@ def api_recent_metrics():
 
     for dev in devices:
         metrics = database.fetch_all("""
-            SELECT latency_ms, timestamp FROM metrics 
-            WHERE device_id = %s 
+            SELECT latency_ms, timestamp FROM metrics
+            WHERE device_id = %s
             ORDER BY id DESC LIMIT 15
         """, (dev['id'],))
         metrics.reverse()
@@ -280,14 +280,50 @@ def api_devices():
     devices = database.fetch_all("SELECT * FROM devices ORDER BY id ASC")
     return jsonify(devices)
 
-
-@app.route("/api/devices/discover", methods=["POST"])
 @app.route("/api/devices/discover", methods=["POST"])
 def api_discover_devices():
-    """Scans the active local subnet to discover real online devices on the network."""
-    discovery = monitor.discover_local_network()
-    return jsonify({"status": "success", **discovery})
+    """
+    Discovers devices using either a manually supplied CIDR
+    or the automatically detected local subnet.
+    """
+    data = request.get_json(silent=True) or {}
 
+    subnet_cidr = (data.get("subnet") or "").strip()
+
+    if subnet_cidr:
+        try:
+            network = ipaddress.ip_network(subnet_cidr, strict=False)
+
+            if not isinstance(network, ipaddress.IPv4Network):
+                raise ValueError("Only IPv4 subnets are supported.")
+
+            if network.num_addresses > 1024:
+                raise ValueError(
+                    "Subnet too large. Maximum supported scan size is 1024 addresses."
+                )
+
+            subnet_cidr = str(network)
+
+        except ValueError as e:
+            return jsonify({
+                "status": "error",
+                "message": str(e)
+            }), 400
+
+    discovery = monitor.discover_local_network(
+        subnet_cidr=subnet_cidr or None
+    )
+
+    if discovery.get("error"):
+        return jsonify({
+            "status": "error",
+            "message": discovery["error"]
+        }), 400
+
+    return jsonify({
+        "status": "success",
+        **discovery
+    })
 
 @app.route("/api/devices/<int:device_id>", methods=["DELETE", "PUT"])
 def api_device_action(device_id):
@@ -386,16 +422,16 @@ def api_device_metrics(device_id):
     """Returns historical latency, packet loss, and specific device interface status."""
     dev = database.fetch_one("SELECT * FROM devices WHERE id = %s", (device_id,))
     metrics = database.fetch_all("""
-        SELECT latency_ms, packet_loss, status, timestamp 
-        FROM metrics 
-        WHERE device_id = %s 
+        SELECT latency_ms, packet_loss, status, timestamp
+        FROM metrics
+        WHERE device_id = %s
         ORDER BY timestamp DESC LIMIT 50
     """, (device_id,))
-    
+
     for m in metrics:
         if m.get("timestamp"):
             m["timestamp"] = str(m["timestamp"])
-            
+
     interfaces = monitor.get_device_interface_status(dev) if dev else {}
     return jsonify({"metrics": metrics, "interfaces": interfaces})
 

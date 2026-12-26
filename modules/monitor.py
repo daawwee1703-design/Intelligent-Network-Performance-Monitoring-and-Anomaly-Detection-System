@@ -35,11 +35,11 @@ def get_device_interface_status(device):
     status = device.get("status", "UNKNOWN")
     mac = device.get("mac_address") or "Unknown"
     dev_type = device.get("device_type", "Workstation")
-    
+
     # Infer interface properties for the specific target device
     is_up = (status != "OFFLINE")
     speed = 1000 if dev_type in ("Router", "Switch", "Server") else 100
-    
+
     interfaces = {
         f"eth0 ({ip})": {
             "is_up": is_up,
@@ -89,7 +89,7 @@ def ping_device(ip_address, count=None, timeout_sec=None, device_type="Workstati
     loss_match = re.search(r"(\d+(?:\.\d+)?)%\s*(?:packet\s*)?loss", output, re.IGNORECASE)
     if not loss_match:
         loss_match = re.search(r"\((\d+(?:\.\d+)?)%\s*loss\)", output, re.IGNORECASE)
-    
+
     if loss_match:
         packet_loss = float(loss_match.group(1))
     else:
@@ -299,98 +299,189 @@ def _udp_broadcast_wake(prefix):
         pass
 
 
-def discover_local_network(max_workers=64):
+def discover_local_network(subnet_cidr=None, max_workers=64):
     """
-    Scans the active local /24 subnet using fast parallel ICMP pings + ARP table + reverse DNS
-    to discover real live devices currently connected to the network.
+    Discovers hosts within a supplied IPv4 CIDR subnet.
+
+    If subnet_cidr is omitted, automatically detects the local /24.
+    Uses parallel ICMP probing, TCP fallback, ARP mappings and reverse DNS.
     """
     net_info = get_local_network_info()
-    prefix = net_info.get("subnet_prefix")
+
+    # Select manually supplied subnet or automatically detected subnet
+    selected_subnet = subnet_cidr or net_info.get("subnet_cidr")
+
+    if not selected_subnet:
+        return {
+            "network": net_info,
+            "hosts": [],
+            "error": "No subnet provided and automatic subnet detection failed."
+        }
+
+    # Validate subnet
+    try:
+        network = ipaddress.ip_network(selected_subnet, strict=False)
+
+        if not isinstance(network, ipaddress.IPv4Network):
+            raise ValueError("Only IPv4 subnets are supported.")
+
+        if network.num_addresses > 1024:
+            raise ValueError(
+                "Subnet too large. Maximum supported scan size is 1024 addresses."
+            )
+
+    except ValueError as e:
+        return {
+            "network": net_info,
+            "hosts": [],
+            "error": str(e)
+        }
+
+    subnet_cidr = str(network)
     local_ip = net_info.get("local_ip")
     gateway_ip = net_info.get("gateway_ip")
 
-    if not prefix:
-        return {"network": net_info, "hosts": []}
+    # Update network information with the selected subnet
+    net_info["subnet_cidr"] = subnet_cidr
+    net_info["subnet_prefix"] = ".".join(str(network.network_address).split(".")[:3])
+    net_info["manual_scan"] = subnet_cidr
 
-    _udp_broadcast_wake(prefix)
+    # Include only local/gateway addresses belonging to the selected subnet
+    if local_ip:
+        try:
+            if ipaddress.ip_address(local_ip) not in network:
+                local_ip = None
+        except ValueError:
+            local_ip = None
 
-    # Include gateway and local IP immediately
-    ping_results = {}
-    
-    # Pre-populate ARP table entries so we don't miss hosts that are online in the ARP cache
+    if gateway_ip:
+        try:
+            if ipaddress.ip_address(gateway_ip) not in network:
+                gateway_ip = None
+        except ValueError:
+            gateway_ip = None
+
+    # Read existing ARP cache
     ip_to_mac, _ = get_arp_mappings()
 
-    target_ips = [f"{prefix}.{i}" for i in range(1, 255)]
+    # Generate valid target addresses
+    target_ips = [str(ip) for ip in network.hosts()]
+
+    ping_results = {}
 
     def _quick_probe(ip):
-        res = ping_device(ip, count=1, timeout_sec=0.25)
+        res = ping_device(ip, count=1, timeout_sec=0.5)
+
+        # TCP fallback for devices that block ICMP
         if res["status"] == "OFFLINE" and _tcp_probe(ip):
-            res = {"ip": ip, "latency_ms": 5.0, "packet_loss": 0.0, "status": "ONLINE (TCP)"}
+            res = {
+                "ip": ip,
+                "latency_ms": None,
+                "packet_loss": None,
+                "status": "ONLINE (TCP)"
+            }
+
         return ip, res
 
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+    # Parallel subnet scanning
+    workers = max(1, min(int(max_workers), 64, len(target_ips) or 1))
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(_quick_probe, ip) for ip in target_ips]
+
         for fut in as_completed(futures):
             try:
                 ip, res = fut.result()
+
                 if res["status"] != "OFFLINE":
                     ping_results[ip] = res
-                    # Send a quick UDP socket packet to stimulate OS ARP table entry population for each live IP
-                    try:
-                        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                        s.settimeout(0.05)
-                        s.sendto(b"", (ip, 9))
-                        s.close()
-                    except Exception:
-                        pass
-            except Exception:
-                pass
 
-    # Refresh ARP table after ping sweeps to catch active neighbor responses
+            except Exception:
+                continue
+
+    # Refresh ARP table after scanning
     ip_to_mac_fresh, _ = get_arp_mappings()
     ip_to_mac.update(ip_to_mac_fresh)
 
-    # Collect all candidate IPs: seen via ping, in ARP table on this subnet, gateway, or local IP
+    # Collect discovered candidates
     candidate_ips = set(ping_results.keys())
+
     for arp_ip in ip_to_mac:
-        if arp_ip.startswith(f"{prefix}."):
-            candidate_ips.add(arp_ip)
+        try:
+            if ipaddress.ip_address(arp_ip) in network:
+                candidate_ips.add(arp_ip)
+        except ValueError:
+            continue
+
     if gateway_ip:
         candidate_ips.add(gateway_ip)
+
     if local_ip:
         candidate_ips.add(local_ip)
 
-    existing_rows = database.fetch_all("SELECT ip_address, mac_address FROM devices")
-    existing_ips = {r["ip_address"] for r in existing_rows}
-    existing_macs = {normalize_mac(r.get("mac_address")) for r in existing_rows if r.get("mac_address")}
+    # Existing registered devices
+    existing_rows = database.fetch_all(
+        "SELECT ip_address, mac_address FROM devices"
+    )
 
-    # Resolve hostnames in parallel so multiple unresponsive PTR lookups don't serialize
+    existing_ips = {r["ip_address"] for r in existing_rows}
+
+    existing_macs = {
+        normalize_mac(r.get("mac_address"))
+        for r in existing_rows
+        if r.get("mac_address")
+    }
+
+    # Resolve hostnames concurrently
     hostnames = {}
     remote_ips = [ip for ip in candidate_ips if ip != local_ip]
+
     if remote_ips:
-        with ThreadPoolExecutor(max_workers=min(16, len(remote_ips))) as rpool:
-            future_map = {rpool.submit(reverse_dns, ip): ip for ip in remote_ips}
+        with ThreadPoolExecutor(
+            max_workers=min(16, len(remote_ips))
+        ) as rpool:
+
+            future_map = {
+                rpool.submit(reverse_dns, ip): ip
+                for ip in remote_ips
+            }
+
             for fut in as_completed(future_map):
                 rip = future_map[fut]
+
                 try:
                     hostnames[rip] = fut.result()
                 except Exception:
                     hostnames[rip] = None
 
+    # Build discovery results
     discovered = []
-    for ip in sorted(candidate_ips, key=lambda s: tuple(int(p) for p in s.split("."))):
+
+    for ip in sorted(
+        candidate_ips,
+        key=lambda address: int(ipaddress.ip_address(address))
+    ):
+
         mac = ip_to_mac.get(ip)
         res = ping_results.get(ip)
-        is_gateway = (ip == gateway_ip)
-        is_local = (ip == local_ip)
-        hostname = socket.gethostname() if is_local else hostnames.get(ip)
+
+        is_gateway = ip == gateway_ip
+        is_local = ip == local_ip
+
+        hostname = (
+            socket.gethostname()
+            if is_local
+            else hostnames.get(ip)
+        )
 
         if is_gateway:
             suggested_type = "Router"
             suggested_name = hostname or "Network Gateway Router"
+
         elif is_local:
             suggested_type = "Server"
             suggested_name = hostname or "This Computer"
+
         else:
             suggested_type = "Workstation"
             suggested_name = hostname or f"Device {ip}"
@@ -405,11 +496,19 @@ def discover_local_network(max_workers=64):
             "is_local_host": is_local,
             "suggested_name": suggested_name,
             "suggested_type": suggested_type,
-            "already_registered": (ip in existing_ips) or (mac is not None and mac in existing_macs)
+            "already_registered": (
+                ip in existing_ips
+                or (
+                    mac is not None
+                    and normalize_mac(mac) in existing_macs
+                )
+            )
         })
 
-    return {"network": net_info, "hosts": discovered}
-
+    return {
+        "network": net_info,
+        "hosts": discovered
+    }
 
 def _update_device_ip(dev_id, device_name, old_ip, new_ip, source_label):
     """Updates a device's IP address in DB if unique and logs an informational IP_CHANGED event."""
@@ -496,13 +595,13 @@ def probe_and_record(device):
     engine = database.get_active_engine()
     if engine == 'mysql':
         update_device_sql = """
-            UPDATE devices 
+            UPDATE devices
             SET status = %s, last_checked = CURRENT_TIMESTAMP
             WHERE id = %s
         """
     else:
         update_device_sql = """
-            UPDATE devices 
+            UPDATE devices
             SET status = %s, last_checked = datetime('now')
             WHERE id = %s
         """

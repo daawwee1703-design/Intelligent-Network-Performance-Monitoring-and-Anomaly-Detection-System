@@ -198,9 +198,44 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
+
+                <!-- Manual subnet discovery -->
+                <div class="card border-0 bg-light mb-3">
+                    <div class="card-body">
+                        <label for="discover-subnet" class="form-label fw-semibold">
+                            <i class="bi bi-diagram-3 me-1"></i>
+                            Target Network Subnet (CIDR)
+                        </label>
+
+                        <div class="input-group">
+                            <input
+                                type="text"
+                                class="form-control"
+                                id="discover-subnet"
+                                placeholder="e.g. 192.168.10.0/24"
+                                autocomplete="off"
+                            >
+
+                            <button
+                                type="button"
+                                class="btn btn-primary"
+                                id="btn-discover-subnet"
+                                onclick="runNetworkScan()"
+                            >
+                                <i class="bi bi-search me-1"></i>
+                                Discover
+                            </button>
+                        </div>
+
+                        <small class="text-muted">
+                            Enter an IPv4 CIDR subnet. Leave empty to scan your
+                            automatically detected local subnet. Maximum: 1024 addresses.
+                        </small>
+                    </div>
+                </div>
+
                 <div id="discover-status" class="alert alert-info small py-2 mb-3">
-                    <span class="spinner-border spinner-border-sm me-2"></span>
-                    Scanning your active local subnet via ICMP ping &amp; ARP cache...
+                    Enter a subnet or leave it empty for automatic local discovery.
                 </div>
                 <div class="table-responsive">
                     <table class="table table-sm table-hover align-middle mb-0">
@@ -252,55 +287,128 @@ function openNetworkScanner() {
 }
 
 async function runNetworkScan() {
+
     const statusBox = document.getElementById("discover-status");
     const tbody = document.getElementById("discover-tbody");
+    const subnetInput = document.getElementById("discover-subnet");
+    const discoverBtn = document.getElementById("btn-discover-subnet");
+
+    const subnet = subnetInput.value.trim();
+
     statusBox.className = "alert alert-info small py-2 mb-3";
-    statusBox.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Scanning your active subnet (takes ~2-4 seconds)...';
+    statusBox.innerHTML =
+        '<span class="spinner-border spinner-border-sm me-2"></span>' +
+        'Scanning network. Please wait...';
+
     tbody.innerHTML = "";
+    discoverBtn.disabled = true;
+
+    discoverBtn.innerHTML =
+        '<span class="spinner-border spinner-border-sm me-1"></span>Scanning';
 
     try {
-        const res = await fetch("/api/devices/discover", { method: "POST" });
+
+        const res = await fetch("/api/devices/discover", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                subnet: subnet
+            })
+        });
+
         const data = await res.json();
+
         if (!res.ok || data.status !== "success") {
+
             statusBox.className = "alert alert-danger small py-2 mb-3";
-            statusBox.textContent = data.message || "Network scan failed.";
+            statusBox.textContent =
+                data.message || "Network discovery failed.";
+
             return;
         }
 
         const net = data.network || {};
         const hosts = data.hosts || [];
+
         window._discoveredHosts = hosts;
+
         statusBox.className = "alert alert-success small py-2 mb-3";
-        statusBox.innerHTML = `Detected <strong>${hosts.length}</strong> active device(s) on subnet <code>${escapeHtml(net.subnet_cidr || "N/A")}</code> (Local IP: <code>${escapeHtml(net.local_ip || "N/A")}</code>, Gateway: <code>${escapeHtml(net.gateway_ip || "N/A")}</code>).`;
+
+        statusBox.innerHTML =
+            `Detected <strong>${hosts.length}</strong> active device(s) ` +
+            `on subnet <code>${escapeHtml(net.subnet_cidr || "N/A")}</code>.`;
 
         if (hosts.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">No reachable hosts discovered on the local subnet.</td></tr>';
+
+            tbody.innerHTML =
+                '<tr><td colspan="5" class="text-center text-muted py-4">' +
+                'No reachable hosts discovered on this subnet.' +
+                '</td></tr>';
+
             return;
         }
 
         tbody.innerHTML = hosts.map((h, idx) => {
+
             const tags = [
-                h.is_gateway ? '<span class="badge bg-warning text-dark ms-1">Gateway</span>' : '',
-                h.is_local_host ? '<span class="badge bg-info text-dark ms-1">This PC</span>' : ''
+                h.is_gateway
+                    ? '<span class="badge bg-warning text-dark ms-1">Gateway</span>'
+                    : '',
+
+                h.is_local_host
+                    ? '<span class="badge bg-info text-dark ms-1">This PC</span>'
+                    : ''
             ].join("");
 
             const btn = h.already_registered
                 ? '<span class="badge bg-success-subtle text-success border border-success">Registered</span>'
-                : `<button type="button" class="btn btn-sm btn-primary" id="disc-add-${idx}" onclick="registerDiscovered(${idx})"><i class="bi bi-plus-lg me-1"></i>Register</button>`;
+                : `<button type="button"
+                    class="btn btn-sm btn-primary"
+                    id="disc-add-${idx}"
+                    onclick="registerDiscovered(${idx})">
+                    <i class="bi bi-plus-lg me-1"></i>Register
+                   </button>`;
 
             return `
                 <tr>
-                    <td><code>${escapeHtml(h.ip_address)}</code>${tags}</td>
-                    <td class="small">${escapeHtml(h.hostname || "—")}</td>
-                    <td class="small"><code>${escapeHtml(h.mac_address || "—")}</code></td>
-                    <td class="small">${h.latency_ms !== null && h.latency_ms !== undefined ? h.latency_ms + " ms" : escapeHtml(h.status)}</td>
+                    <td>
+                        <code>${escapeHtml(h.ip_address)}</code>
+                        ${tags}
+                    </td>
+
+                    <td class="small">
+                        ${escapeHtml(h.hostname || "—")}
+                    </td>
+
+                    <td class="small">
+                        <code>${escapeHtml(h.mac_address || "—")}</code>
+                    </td>
+
+                    <td class="small">
+                        ${h.latency_ms !== null && h.latency_ms !== undefined
+                            ? escapeHtml(h.latency_ms) + " ms"
+                            : escapeHtml(h.status)}
+                    </td>
+
                     <td class="text-end">${btn}</td>
                 </tr>
             `;
+
         }).join("");
+
     } catch (e) {
+
         statusBox.className = "alert alert-danger small py-2 mb-3";
         statusBox.textContent = "Scan error: " + e.message;
+
+    } finally {
+
+        discoverBtn.disabled = false;
+
+        discoverBtn.innerHTML =
+            '<i class="bi bi-search me-1"></i>Discover';
     }
 }
 
