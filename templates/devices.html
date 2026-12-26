@@ -27,6 +27,7 @@
                         <th>ID</th>
                         <th>Device Name</th>
                         <th>IP Address</th>
+                        <th>MAC Address</th>
                         <th>Type</th>
                         <th>Location</th>
                         <th>Status</th>
@@ -264,7 +265,7 @@ async function runNetworkScan() {
 
             const btn = h.already_registered
                 ? '<span class="badge bg-success-subtle text-success border border-success">Registered</span>'
-                : `<button class="btn btn-sm btn-primary" id="disc-add-${idx}" onclick="registerDiscovered(${idx})"><i class="bi bi-plus-lg me-1"></i>Register</button>`;
+                : `<button type="button" class="btn btn-sm btn-primary" id="disc-add-${idx}" onclick="registerDiscovered(${idx})"><i class="bi bi-plus-lg me-1"></i>Register</button>`;
 
             return `
                 <tr>
@@ -452,7 +453,7 @@ async function submitNewDevice(event) {
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title fw-bold"><i class="bi bi-graph-up-arrow text-primary me-2"></i>Device Metrics &amp; Interfaces: <span id="statDeviceName"></span></h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
                 <h6 class="fw-bold mb-2"><i class="bi bi-hdd-network me-1"></i>Local Network Interfaces</h6>

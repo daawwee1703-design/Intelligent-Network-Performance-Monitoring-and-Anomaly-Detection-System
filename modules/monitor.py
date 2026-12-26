@@ -335,6 +335,14 @@ def discover_local_network(max_workers=64):
                 ip, res = fut.result()
                 if res["status"] != "OFFLINE":
                     ping_results[ip] = res
+                    # Send a quick UDP socket packet to stimulate OS ARP table entry population for each live IP
+                    try:
+                        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                        s.settimeout(0.05)
+                        s.sendto(b"", (ip, 9))
+                        s.close()
+                    except Exception:
+                        pass
             except Exception:
                 pass
 
