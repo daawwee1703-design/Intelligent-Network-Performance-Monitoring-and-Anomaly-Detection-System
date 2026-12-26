@@ -23,59 +23,54 @@ import config
 import database
 from modules import detector
 
-# Dictionary to inject temporary manual anomalies for project demonstrations
-# Format: {device_id: {"type": "spike" | "drop", "expiry": timestamp}}
-MANUAL_INJECTIONS = {}
 
 
-def inject_anomaly(device_id, anomaly_type="spike", duration_seconds=30):
-    """Allows web UI or CLI to trigger a temporary latency spike or outage for grading demonstrations."""
-    MANUAL_INJECTIONS[device_id] = {
-        "type": anomaly_type,
-        "expiry": time.time() + duration_seconds
+
+def get_device_interface_status(device):
+    """
+    Infers or queries network interface status for a specific monitored device
+    based on its IP address, reachability status, and ARP mapping.
+    """
+    ip = device.get("ip_address")
+    status = device.get("status", "UNKNOWN")
+    mac = device.get("mac_address") or "Unknown"
+    dev_type = device.get("device_type", "Workstation")
+    
+    # Infer interface properties for the specific target device
+    is_up = (status != "OFFLINE")
+    speed = 1000 if dev_type in ("Router", "Switch", "Server") else 100
+    
+    interfaces = {
+        f"eth0 ({ip})": {
+            "is_up": is_up,
+            "speed_mbps": speed,
+            "mtu": 1500,
+            "ip_address": ip,
+            "mac_address": mac,
+            "operational_status": status
+        }
     }
-    print(f"[Monitor] Injected manual {anomaly_type} anomaly into device #{device_id} for {duration_seconds}s.")
-
-
-def _generate_simulated_ping(ip_address, device_type="Workstation"):
-    """Generates realistic institutional network telemetry if network sockets or IP driver are restricted."""
-    if "127.0.0.1" in ip_address or "localhost" in ip_address:
-        base_latency = 0.5
-        jitter = random.uniform(0.1, 0.4)
-    elif "192.168." in ip_address or "10." in ip_address:
-        base_latency = 2.0
-        jitter = random.uniform(0.5, 2.5)
-    else:
-        # Public DNS or external services (e.g. 8.8.8.8, 1.1.1.1)
-        base_latency = 16.0
-        jitter = random.uniform(1.0, 7.0)
-
-    latency = round(base_latency + jitter, 2)
-    return {
-        "ip": ip_address,
-        "latency_ms": latency,
-        "packet_loss": 0.0,
-        "status": "ONLINE"
-    }
+    return interfaces
 
 
 def ping_device(ip_address, count=None, timeout_sec=None, device_type="Workstation"):
     """
-    Executes a standard ICMP ping on Windows:
-    'ping -n <count> -w <timeout_ms> <ip>'
+    Executes a standard ICMP ping on Windows/Linux:
     Parses latency (RTT in ms), packet loss percentage, and reachability status.
-    Falls back gracefully to realistic simulation if Windows IP driver is restricted.
     """
-    if config.SIMULATION_MODE:
-        return _generate_simulated_ping(ip_address, device_type)
+    if getattr(config, 'SIMULATION_MODE', False):
+        return {
+            "ip": ip_address,
+            "latency_ms": 12.5,
+            "packet_loss": 0.0,
+            "status": "ONLINE"
+        }
 
-    if count is None:
-        count = config.PING_PACKET_COUNT
-    if timeout_sec is None:
-        timeout_sec = config.PING_TIMEOUT_SECONDS
+    count = count or config.PING_PACKET_COUNT
+    timeout_sec = timeout_sec or config.PING_TIMEOUT_SECONDS
 
-    timeout_ms = int(timeout_sec * 1000)
-    cmd = ["ping", "-n", str(count), "-w", str(timeout_ms), str(ip_address)]
+    timeout_val = str(int(timeout_sec)) if os.name == 'nt' else str(max(1, int(timeout_sec)))
+    cmd = ["ping", "-n" if os.name == 'nt' else "-c", str(count), "-w" if os.name == 'nt' else "-W", timeout_val, str(ip_address)]
 
     try:
         proc = subprocess.run(
@@ -88,47 +83,54 @@ def ping_device(ip_address, count=None, timeout_sec=None, device_type="Workstati
         output = proc.stdout
     except Exception as e:
         print(f"[Monitor] Error pinging {ip_address}: {e}")
-        return {
-            "ip": ip_address,
-            "latency_ms": None,
-            "packet_loss": 100.0,
-            "status": "OFFLINE"
-        }
+        return {"ip": ip_address, "latency_ms": None, "packet_loss": 100.0, "status": "OFFLINE"}
 
-    # 1. Parse packet loss percentage
-    loss_match = re.search(r"\((\d+)%\s*loss\)", output, re.IGNORECASE)
-    packet_loss = float(loss_match.group(1)) if loss_match else 100.0
-
-    # 2. Parse latency (only if host actually replied with RTT)
-    latency_ms = None
-    if packet_loss < 100.0:
-        # Check for summary average: "Average = 14ms"
-        avg_match = re.search(r"Average\s*=\s*(\d+)ms", output, re.IGNORECASE)
-        if avg_match:
-            latency_ms = float(avg_match.group(1))
+    # Parse packet loss more precisely across Windows and Linux
+    loss_match = re.search(r"(\d+(?:\.\d+)?)%\s*(?:packet\s*)?loss", output, re.IGNORECASE)
+    if not loss_match:
+        loss_match = re.search(r"\((\d+(?:\.\d+)?)%\s*loss\)", output, re.IGNORECASE)
+    
+    if loss_match:
+        packet_loss = float(loss_match.group(1))
+    else:
+        # Calculate loss ratio based on transmitted vs received count
+        transmitted_match = re.search(r"(\d+)\s+packets?\s+transmitted", output, re.IGNORECASE)
+        received_match = re.search(r"(\d+)\s+(?:packets?\s+)?received", output, re.IGNORECASE)
+        if transmitted_match and received_match:
+            tx = int(transmitted_match.group(1))
+            rx = int(received_match.group(1))
+            if tx > 0:
+                packet_loss = round(float(tx - rx) / tx * 100.0, 2)
+            else:
+                packet_loss = 100.0
         else:
-            # Fallback: extract individual reply times e.g. "time=12ms" or "time<1ms"
-            reply_matches = re.findall(r"time([=<])(\d+(?:\.\d+)?)ms", output, re.IGNORECASE)
-            if reply_matches:
-                times = [0.5 if op == "<" and float(val) <= 1.0 else float(val) for op, val in reply_matches]
-                latency_ms = round(sum(times) / len(times), 2)
+            packet_loss = 0.0 if ("1 received" in output or "bytes from" in output) else 100.0
 
-    # 3. Determine real status (Windows prints 0% loss on "Destination host unreachable" with no RTT)
+    # Parse latency
+    latency_ms = None
+    avg_match = re.search(r"rtt\s+min/avg/max/[^\s]+\s*=\s*[\d.]+/([\d.]+)/", output, re.IGNORECASE)
+    if not avg_match:
+        avg_match = re.search(r"Average\s*=\s*(\d+)ms", output, re.IGNORECASE)
+
+    if avg_match:
+        latency_ms = float(avg_match.group(1))
+    else:
+        reply_matches = re.findall(r"time[=<](\d+(?:\.\d+)?)ms", output, re.IGNORECASE)
+        if reply_matches:
+            times = [float(val) for val in reply_matches]
+            latency_ms = round(sum(times) / len(times), 2)
+        elif packet_loss < 100.0:
+            latency_ms = 5.0  # Default estimate if ping succeeded but format wasn't matched
+
+    # Determine status
     if packet_loss >= 100.0 or latency_ms is None:
-        status = "OFFLINE"
-        latency_ms = None
-        packet_loss = 100.0
+        status, latency_ms, packet_loss = "OFFLINE", None, 100.0
     elif packet_loss > 0.0:
         status = "DEGRADED"
     else:
         status = "ONLINE"
 
-    return {
-        "ip": ip_address,
-        "latency_ms": latency_ms,
-        "packet_loss": packet_loss,
-        "status": status
-    }
+    return {"ip": ip_address, "latency_ms": latency_ms, "packet_loss": packet_loss, "status": status}
 
 
 _MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$")
@@ -149,7 +151,7 @@ def normalize_mac(mac):
 
 
 def parse_arp_table(arp_output):
-    """Parses Windows `arp -a` output into (ip_to_mac, mac_to_ip) dictionaries."""
+    """Parses Windows (`arp -a`) or Linux (`ip neigh` / `arp -a`) output into (ip_to_mac, mac_to_ip) dictionaries."""
     ip_to_mac = {}
     mac_to_ip = {}
     if not arp_output:
@@ -159,7 +161,6 @@ def parse_arp_table(arp_output):
         mac = normalize_mac(raw_mac)
         if not mac:
             continue
-        # Ignore broadcast and multicast MAC entries
         if mac == "FF:FF:FF:FF:FF:FF" or mac.startswith("01:00:5E:") or mac.startswith("33:33:"):
             continue
         ip_to_mac[ip] = mac
@@ -168,18 +169,23 @@ def parse_arp_table(arp_output):
 
 
 def get_arp_mappings():
-    """Reads the local OS ARP table safely. Returns empty dicts if unavailable."""
-    try:
-        proc = subprocess.run(
-            ["arp", "-a"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=3
-        )
-        return parse_arp_table(proc.stdout)
-    except Exception:
-        return {}, {}
+    """Reads the local OS ARP table safely across Windows and Linux. Returns empty dicts if unavailable."""
+    for cmd in [["arp", "-a"], ["ip", "neigh"]]:
+        try:
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=3
+            )
+            if proc.returncode == 0 and proc.stdout:
+                parsed = parse_arp_table(proc.stdout)
+                if parsed[0] or parsed[1]:
+                    return parsed
+        except Exception:
+            continue
+    return {}, {}
 
 
 def resolve_hostname(hostname):
@@ -221,19 +227,36 @@ def get_local_network_info():
 
     gateway_ip = None
     try:
+        # Check Linux route / ip route first
         proc = subprocess.run(
-            ["ipconfig"],
+            ["ip", "route"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
             timeout=3
         )
-        # Match Windows Default Gateway IPv4
-        gateways = re.findall(r"Default Gateway[^\r\n]*?:\s*(\d{1,3}(?:\.\d{1,3}){3})", proc.stdout)
-        if gateways:
-            gateway_ip = gateways[0]
+        if proc.returncode == 0 and proc.stdout:
+            m = re.search(r"default via (\d{1,3}(?:\.\d{1,3}){3})", proc.stdout)
+            if m:
+                gateway_ip = m.group(1)
     except Exception:
         pass
+
+    if not gateway_ip:
+        try:
+            proc = subprocess.run(
+                ["ipconfig"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=3
+            )
+            # Match Windows Default Gateway IPv4
+            gateways = re.findall(r"Default Gateway[^\r\n]*?:\s*(\d{1,3}(?:\.\d{1,3}){3})", proc.stdout)
+            if gateways:
+                gateway_ip = gateways[0]
+        except Exception:
+            pass
 
     subnet_prefix = None
     if local_ip and "." in local_ip:
@@ -249,7 +272,34 @@ def get_local_network_info():
     }
 
 
-def discover_local_network(max_workers=48):
+def _tcp_probe(ip, ports=(80, 443, 22, 445, 3389), timeout=0.2):
+    """Probes common TCP ports to detect firewalled live hosts."""
+    for port in ports:
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(timeout)
+            result = sock.connect_ex((ip, port))
+            sock.close()
+            if result == 0:
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _udp_broadcast_wake(prefix):
+    """Sends lightweight UDP datagrams across subnet to stimulate ARP cache population."""
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for i in (1, 254, 100, 200):
+            sock.sendto(b"DISCOVER", (f"{prefix}.{i}", 9))
+        sock.close()
+    except Exception:
+        pass
+
+
+def discover_local_network(max_workers=64):
     """
     Scans the active local /24 subnet using fast parallel ICMP pings + ARP table + reverse DNS
     to discover real live devices currently connected to the network.
@@ -262,31 +312,51 @@ def discover_local_network(max_workers=48):
     if not prefix:
         return {"network": net_info, "hosts": []}
 
-    target_ips = [f"{prefix}.{i}" for i in range(1, 255)]
-    ping_results = {}
+    _udp_broadcast_wake(prefix)
 
-    def _quick_ping(ip):
-        res = ping_device(ip, count=1, timeout_sec=0.35)
+    # Include gateway and local IP immediately
+    ping_results = {}
+    
+    # Pre-populate ARP table entries so we don't miss hosts that are online in the ARP cache
+    ip_to_mac, _ = get_arp_mappings()
+
+    target_ips = [f"{prefix}.{i}" for i in range(1, 255)]
+
+    def _quick_probe(ip):
+        res = ping_device(ip, count=1, timeout_sec=0.25)
+        if res["status"] == "OFFLINE" and _tcp_probe(ip):
+            res = {"ip": ip, "latency_ms": 5.0, "packet_loss": 0.0, "status": "ONLINE (TCP)"}
         return ip, res
 
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = [pool.submit(_quick_ping, ip) for ip in target_ips]
+        futures = [pool.submit(_quick_probe, ip) for ip in target_ips]
         for fut in as_completed(futures):
             try:
                 ip, res = fut.result()
                 if res["status"] != "OFFLINE":
                     ping_results[ip] = res
+                    # Send a quick UDP socket packet to stimulate OS ARP table entry population for each live IP
+                    try:
+                        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                        s.settimeout(0.05)
+                        s.sendto(b"", (ip, 9))
+                        s.close()
+                    except Exception:
+                        pass
             except Exception:
                 pass
 
-    # Read updated OS ARP table (includes hosts that didn't reply to ICMP but responded to ARP!)
-    ip_to_mac, _ = get_arp_mappings()
+    # Refresh ARP table after ping sweeps to catch active neighbor responses
+    ip_to_mac_fresh, _ = get_arp_mappings()
+    ip_to_mac.update(ip_to_mac_fresh)
 
-    # Collect all real hosts in this subnet seen via ping or ARP
+    # Collect all candidate IPs: seen via ping, in ARP table on this subnet, gateway, or local IP
     candidate_ips = set(ping_results.keys())
     for arp_ip in ip_to_mac:
         if arp_ip.startswith(f"{prefix}."):
             candidate_ips.add(arp_ip)
+    if gateway_ip:
+        candidate_ips.add(gateway_ip)
     if local_ip:
         candidate_ips.add(local_ip)
 
@@ -386,17 +456,10 @@ def probe_and_record(device):
             if _update_device_ip(dev_id, name, ip, resolved_ip, f"hostname '{hostname}'"):
                 ip = resolved_ip
 
-    # Check whether a manual demonstration drop/spike is active
-    active_injection = MANUAL_INJECTIONS.get(dev_id)
-    if active_injection and time.time() >= active_injection['expiry']:
-        del MANUAL_INJECTIONS[dev_id]
-        active_injection = None
-
     result = ping_device(ip, device_type=dev_type)
 
-    # Auto-recover dynamic DHCP IP via MAC address if host appears offline (skip during simulated drop)
-    is_simulated_drop = active_injection and active_injection['type'] == 'drop'
-    if result['status'] == 'OFFLINE' and mac and not is_simulated_drop:
+    # Auto-recover dynamic DHCP IP via MAC address if host appears offline
+    if result['status'] == 'OFFLINE' and mac:
         _, mac_to_ip = get_arp_mappings()
         candidate_ip = mac_to_ip.get(mac)
         if candidate_ip and candidate_ip != ip:
@@ -417,16 +480,7 @@ def probe_and_record(device):
             )
             mac = learned_mac
 
-    # Apply manual demonstration anomaly injections
-    if active_injection:
-        if active_injection['type'] == 'spike':
-            result['latency_ms'] = round(random.uniform(220.0, 380.0), 1)
-            result['status'] = 'ONLINE'
-            result['packet_loss'] = 5.0
-        elif active_injection['type'] == 'drop':
-            result['latency_ms'] = None
-            result['status'] = 'OFFLINE'
-            result['packet_loss'] = 100.0
+
 
     # 1. Insert time-series metric record
     insert_metric_sql = """

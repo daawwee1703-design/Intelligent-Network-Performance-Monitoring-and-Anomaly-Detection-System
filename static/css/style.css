@@ -1,49 +1,63 @@
-/* Modern Styling for Network Performance Monitor Dashboard */
 
-body {
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    color: #2b3035;
+/* Device Stats Modal */
+#deviceStatsModal {
+    display: none; /* Hidden by default */
+    position: fixed; /* Stay in place */
+    z-index: 1000; /* Sit on top */
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    overflow: auto; /* Enable scroll if needed */
+    background-color: rgba(0,0,0,0.4); /* Black w/ opacity */
 }
 
-/* Stat Cards */
-.stat-card {
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
-    border-radius: 0.75rem;
+.modal-content {
+    background-color: #fefefe;
+    margin: 10% auto; /* 10% from the top and centered */
+    padding: 20px;
+    border: 1px solid #888;
+    width: 60%; /* Could be more or less, depending on screen size */
+    border-radius: 0.5rem;
 }
 
-.stat-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.08) !important;
+.modal-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 1rem;
 }
 
-.stat-icon {
-    width: 58px;
-    height: 58px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+.modal-table th, .modal-table td {
+    border: 1px solid #ddd;
+    padding: 8px;
+    text-align: left;
 }
 
-/* Live pulsing indicator */
-.live-dot {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background-color: #198754;
-    animation: pulse-dot 1.5s infinite;
+.modal-table th {
+    background-color: #f2f2f2;
 }
 
-@keyframes pulse-dot {
-    0% {
-        box-shadow: 0 0 0 0 rgba(25, 135, 84, 0.7);
-    }
-    70% {
-        box-shadow: 0 0 0 6px rgba(25, 135, 84, 0);
-    }
-    100% {
-        box-shadow: 0 0 0 0 rgba(25, 135, 84, 0);
-    }
+.close-button {
+    color: #aaa;
+    float: right;
+    font-size: 28px;
+    font-weight: bold;
+}
+
+.close-button:hover,
+.close-button:focus {
+    color: black;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+/* Adjust form input sizes */
+.form-control {
+    width: 100%;
+    padding: 0.5rem;
+    margin-bottom: 0.5rem;
+    border: 1px solid #ccc;
+    border-radius: 4px;
 }
 
 /* Table styling */
@@ -59,11 +73,32 @@ body {
     transition: background-color 0.15s ease;
 }
 
-/* Code badge */
-code {
-    font-size: 0.85em;
-    padding: 0.2em 0.4em;
-    background-color: #f1f3f5;
-    border-radius: 4px;
-    color: #0d6efd;
+[data-bs-theme="dark"] .modal-content {
+    background-color: #212529 !important;
+    color: #f8f9fa !important;
+    border-color: #495057 !important;
+}
+
+[data-bs-theme="dark"] .table {
+    color: #f8f9fa !important;
+}
+
+[data-bs-theme="dark"] .table-light {
+    background-color: #2b3035 !important;
+    color: #f8f9fa !important;
+}
+
+[data-bs-theme="dark"] .table-light th {
+    background-color: #2b3035 !important;
+    color: #adb5bd !important;
+    border-color: #495057 !important;
+}
+
+[data-bs-theme="dark"] .table td, [data-bs-theme="dark"] .table th {
+    border-color: #495057 !important;
+}
+
+[data-bs-theme="dark"] code {
+    background-color: #343a40 !important;
+    color: #6ea8fe !important;
 }

@@ -16,15 +16,16 @@ import config
 import database
 
 
-def calculate_baseline(device_id, sample_size=None):
+import statistics
+
+def calculate_mad_baseline(device_id, sample_size=None):
     """
-    Retrieves the most recent metrics for a device and computes
-    the moving average (mean) and sample standard deviation of latency.
+    Computes Median and Median Absolute Deviation (MAD) for latency.
+    More robust than Z-Score for networks with diurnal traffic patterns.
     """
     if sample_size is None:
         sample_size = config.BASELINE_WINDOW_SIZE
 
-    # Fetch recent successful latency readings
     query = """
         SELECT latency_ms FROM metrics 
         WHERE device_id = %s AND latency_ms IS NOT NULL AND status != 'OFFLINE'
@@ -32,16 +33,18 @@ def calculate_baseline(device_id, sample_size=None):
     """
     rows = database.fetch_all(query, (device_id, sample_size))
     if not rows or len(rows) < 4:
-        # Not enough history to establish a reliable baseline
         return None, None
 
     latencies = [row['latency_ms'] for row in rows]
-    mean = sum(latencies) / len(latencies)
+    median = statistics.median(latencies)
     
-    # Calculate sample standard deviation
-    variance = sum((x - mean) ** 2 for x in latencies) / (len(latencies) - 1)
-    stdev = math.sqrt(variance)
-    return mean, stdev
+    # MAD = median(|x_i - median(x)|)
+    deviations = [abs(x - median) for x in latencies]
+    mad = statistics.median(deviations)
+    
+    # Scale factor for normal distribution consistency (1.4826)
+    # Using 3 as a typical threshold factor for MAD anomaly detection
+    return median, mad * 1.4826
 
 
 def has_recent_alert(device_id, alert_type, cooldown_seconds=120):
@@ -167,29 +170,28 @@ def analyze_metric(device_id, device_name, ip_address, latency_ms, packet_loss, 
                 triggered_alerts.append('LATENCY_SPIKE')
 
     # -------------------------------------------------------------
-    # 4. Statistical Dynamic Baseline (Z-Score Anomaly Detection)
-    # -------------------------------------------------------------
+    # 4. Statistical Dynamic Baseline (Absolute Median Deviation / MAD)
     if latency_ms is not None:
-        mean, stdev = calculate_baseline(device_id)
-        # We only compute Z-Score if we have a baseline and standard deviation is not practically zero
-        if mean is not None and stdev is not None and stdev >= 1.0:
-            if latency_ms > mean:
-                z_score = (latency_ms - mean) / stdev
-                if z_score >= config.ZSCORE_ANOMALY_THRESHOLD:
-                    severity = 'CRITICAL' if z_score >= 3.5 else 'WARNING'
-                    alert_id = record_alert(
-                        device_id=device_id,
-                        alert_type='STATISTICAL_ANOMALY',
-                        severity=severity,
-                        message=(
-                            f"Statistical latency anomaly detected on '{device_name}': "
-                            f"{latency_ms:.1f}ms is abnormal with Z-score {z_score:.2f} "
-                            f"(Normal Mean: {mean:.1f}ms, StDev: {stdev:.1f}ms)."
-                        ),
-                        metric_value=latency_ms,
-                        threshold_value=round(mean + (config.ZSCORE_ANOMALY_THRESHOLD * stdev), 2)
-                    )
-                    if alert_id:
-                        triggered_alerts.append('STATISTICAL_ANOMALY')
+        median, mad = calculate_mad_baseline(device_id)
+        if median is not None and mad is not None and mad > 0.5:
+            # Absolute deviation threshold: latency deviates from median by more than 3.5 * MAD
+            deviation = abs(latency_ms - median)
+            threshold_deviation = 3.5 * mad
+            
+            if deviation >= threshold_deviation:
+                severity = 'CRITICAL'
+                alert_id = record_alert(
+                    device_id=device_id,
+                    alert_type='STATISTICAL_ANOMALY',
+                    severity=severity,
+                    message=(
+                        f"Statistical latency anomaly detected (MAD-based): "
+                        f"{latency_ms:.1f}ms deviates significantly (Median: {median:.1f}ms, MAD: {mad:.1f}ms)."
+                    ),
+                    metric_value=latency_ms,
+                    threshold_value=round(median + threshold_deviation, 2)
+                )
+                if alert_id:
+                    triggered_alerts.append('STATISTICAL_ANOMALY')
 
     return triggered_alerts

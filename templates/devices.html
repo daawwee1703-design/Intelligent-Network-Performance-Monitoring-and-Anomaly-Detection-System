@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Device Inventory | Intelligent Network Performance Monitor{% endblock %}
+{% block title %}Device Inventory | Network Performance Monitor{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
@@ -27,6 +27,7 @@
                         <th>ID</th>
                         <th>Device Name</th>
                         <th>IP Address</th>
+                        <th>MAC Address</th>
                         <th>Type</th>
                         <th>Location</th>
                         <th>Status</th>
@@ -39,7 +40,14 @@
                         {% for d in devices %}
                             <tr id="device-row-{{ d.id }}">
                                 <td class="text-muted fw-bold">#{{ d.id }}</td>
-                                <td class="fw-semibold text-dark">{{ d.name }}</td>
+                                <td class="fw-semibold text-dark">
+                                    <span id="dev-name-text-{{ d.id }}" class="text-primary text-decoration-none" style="cursor: pointer;" onclick="showStats({{ d.id }}, '{{ d.name }}')" title="Click to view statistics">
+                                        {{ d.name }}
+                                    </span>
+                                    <button class="btn btn-sm btn-link text-muted p-0 ms-2" onclick="renameDevice({{ d.id }}, '{{ d.name }}')" title="Rename Device">
+                                        <i class="bi bi-pencil-square"></i>
+                                    </button>
+                                </td>
                                 <td>
                                     <code id="dev-ip-{{ d.id }}">{{ d.ip_address }}</code>
                                     {% if d.hostname or d.mac_address %}
@@ -70,6 +78,15 @@
                                     {{ d.last_checked if d.last_checked else 'Never' }}
                                 </td>
                                 <td class="text-end pe-4">
+                                    <button class="btn btn-sm btn-outline-info me-1" onclick="showStats({{ d.id }}, '{{ d.name }}')" title="View Statistics">
+                                        <i class="bi bi-graph-up"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-info me-1" onclick="showStats({{ d.id }}, '{{ d.name }}')" title="View Statistics">
+                                        <i class="bi bi-graph-up"></i> Stats
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-info me-1" onclick="showStats({{ d.id }}, '{{ d.name }}')" title="View Statistics">
+                                        <i class="bi bi-graph-up"></i> Stats
+                                    </button>
                                     <button class="btn btn-sm btn-outline-primary me-1" onclick="pingDevice({{ d.id }})" title="Execute Ping Diagnostic">
                                         <i class="bi bi-activity"></i> Ping
                                     </button>
@@ -125,12 +142,9 @@
                     <div class="mb-3">
                         <label class="form-label fw-semibold">Device Type</label>
                         <select class="form-select" id="dev-type">
-                            <option value="Router">Router / Gateway</option>
-                            <option value="Switch">Managed Switch</option>
-                            <option value="Server">Institutional Server</option>
-                            <option value="Workstation" selected>Lab Workstation</option>
-                            <option value="Access Point">Wireless AP</option>
-                            <option value="Printer">Network Printer</option>
+                            <option value="Router">Router</option>
+                            <option value="Switch">Switches</option>
+                            <option value="LAB desktop computer" selected>LAB desktop computer</option>
                         </select>
                     </div>
                     <div class="mb-3">
@@ -251,7 +265,7 @@ async function runNetworkScan() {
 
             const btn = h.already_registered
                 ? '<span class="badge bg-success-subtle text-success border border-success">Registered</span>'
-                : `<button class="btn btn-sm btn-primary" id="disc-add-${idx}" onclick="registerDiscovered(${idx})"><i class="bi bi-plus-lg me-1"></i>Register</button>`;
+                : `<button type="button" class="btn btn-sm btn-primary" id="disc-add-${idx}" onclick="registerDiscovered(${idx})"><i class="bi bi-plus-lg me-1"></i>Register</button>`;
 
             return `
                 <tr>
@@ -272,6 +286,22 @@ async function runNetworkScan() {
 async function registerDiscovered(idx) {
     const host = (window._discoveredHosts || [])[idx];
     if (!host) return;
+
+    const customName = prompt("Edit device name before registering:", host.suggested_name);
+    if (customName === null) return;
+    const finalName = customName.trim() || host.suggested_name;
+
+    const devTypeOptions = ["Router", "Switch", "LAB desktop computer"];
+    let defaultType = host.is_gateway ? "Router" : "LAB desktop computer";
+    let chosenType = prompt("Select device type:\n1. Router\n2. Switch\n3. LAB desktop computer", defaultType);
+    if (chosenType === null) return;
+    
+    let devType = "LAB desktop computer";
+    const lower = chosenType.trim().toLowerCase();
+    if (lower.includes("router") || lower === "1") devType = "Router";
+    else if (lower.includes("switch") || lower === "2") devType = "Switch";
+    else if (lower.includes("lab") || lower.includes("desktop") || lower.includes("computer") || lower === "3") devType = "LAB desktop computer";
+
     const btn = document.getElementById(`disc-add-${idx}`);
     if (btn) {
         btn.disabled = true;
@@ -282,15 +312,20 @@ async function registerDiscovered(idx) {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-                name: host.suggested_name,
+                name: finalName,
                 ip_address: host.ip_address,
                 hostname: host.hostname || "",
                 mac_address: host.mac_address || "",
-                device_type: host.suggested_type || "Workstation",
-                location: host.is_gateway ? "Main Network Rack" : "Local Network",
+                device_type: devType,
+                location: host.is_gateway ? "Main Network Rack" : "Institutional Lab",
                 require_reachable: false
             })
         });
+        const contentType = res.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+            const text = await res.text();
+            throw new Error(`Server returned non-JSON response (${res.status} ${res.statusText}): ${text.substring(0, 100)}`);
+        }
         const data = await res.json();
         if (res.ok) {
             if (btn) {
@@ -349,10 +384,17 @@ async function deleteDevice(btn) {
 
     try {
         const response = await fetch(`/api/devices/${deviceId}`, { method: "DELETE" });
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+            const text = await response.text();
+            throw new Error(`Server returned non-JSON response (${response.status} ${response.statusText}): ${text.substring(0, 100)}`);
+        }
         const data = await response.json();
-        if (data.status === "success") {
+        if (response.ok && data.status === "success") {
             const row = document.getElementById(`device-row-${deviceId}`);
             if (row) row.remove();
+        } else {
+            alert(data.message || "Failed to delete device.");
         }
     } catch (e) {
         alert("Failed to delete device: " + e.message);
@@ -383,6 +425,11 @@ async function submitNewDevice(event) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
         });
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+            const text = await response.text();
+            throw new Error(`Server returned non-JSON response (${response.status} ${response.statusText}): ${text.substring(0, 100)}`);
+        }
         const data = await response.json();
         if (response.ok) {
             window.location.reload();
@@ -391,11 +438,122 @@ async function submitNewDevice(event) {
             errorBox.style.display = "block";
         }
     } catch (e) {
-        errorBox.textContent = "Network error: " + e.message;
+        errorBox.textContent = "Error: " + e.message;
         errorBox.style.display = "block";
     } finally {
         saveBtn.disabled = false;
         saveBtn.textContent = "Verify & Register Device";
+    }
+}
+</script>
+
+<!-- Device Stats Modal -->
+<div class="modal fade" id="deviceStatsModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="true" data-bs-keyboard="true" style="z-index: 1050;">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-graph-up-arrow text-primary me-2"></i>Device Metrics &amp; Interfaces: <span id="statDeviceName"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <h6 class="fw-bold mb-2"><i class="bi bi-hdd-network me-1"></i>Local Network Interfaces</h6>
+                <div class="table-responsive mb-4">
+                    <table class="table table-sm table-bordered align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Interface</th>
+                                <th>Status</th>
+                                <th>Speed (Mbps)</th>
+                                <th>IPv4 Address</th>
+                            </tr>
+                        </thead>
+                        <tbody id="interfaceStatBody"></tbody>
+                    </table>
+                </div>
+
+                <h6 class="fw-bold mb-2"><i class="bi bi-activity me-1"></i>Latest Device Performance Status</h6>
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Latest Check Time</th>
+                                <th>Latency (ms)</th>
+                                <th>Packet Loss (%)</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="statBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+async function renameDevice(deviceId, currentName) {
+    const newName = prompt("Enter new name for device:", currentName);
+    if (!newName || !newName.trim() || newName.trim() === currentName) return;
+    try {
+        const response = await fetch(`/api/devices/${deviceId}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: newName.trim() })
+        });
+        const data = await response.json();
+        if (response.ok) {
+            window.location.reload();
+        } else {
+            alert(data.message || "Failed to rename device.");
+        }
+    } catch (e) {
+        alert("Error: " + e.message);
+    }
+}
+
+async function showStats(deviceId, deviceName) {
+    document.getElementById('statDeviceName').textContent = deviceName;
+    const statBody = document.getElementById('statBody');
+    const ifaceBody = document.getElementById('interfaceStatBody');
+    statBody.innerHTML = '<tr><td colspan="4" class="text-center">Loading...</td></tr>';
+    ifaceBody.innerHTML = '<tr><td colspan="4" class="text-center">Loading...</td></tr>';
+
+    const modalEl = document.getElementById('deviceStatsModal');
+    let modal = bootstrap.Modal.getInstance(modalEl);
+    if (!modal) {
+        modal = new bootstrap.Modal(modalEl, { backdrop: true, keyboard: true });
+    }
+    modal.show();
+
+    try {
+        const res = await fetch(`/api/device/${deviceId}/metrics`);
+        const data = await res.json();
+        const metrics = data.metrics || [];
+        const interfaces = data.interfaces || {};
+
+        ifaceBody.innerHTML = Object.keys(interfaces).length > 0 ? Object.entries(interfaces).map(([name, info]) => `
+            <tr>
+                <td><code>${name}</code></td>
+                <td>${info.is_up ? '<span class="badge bg-success">UP</span>' : '<span class="badge bg-danger">DOWN</span>'}</td>
+                <td>${info.speed_mbps || 'N/A'}</td>
+                <td><code>${info.ip_address || 'N/A'}</code></td>
+            </tr>
+        `).join('') : '<tr><td colspan="4" class="text-center text-muted">No interfaces found</td></tr>';
+
+        const latestMetric = metrics.length > 0 ? metrics[0] : null;
+        statBody.innerHTML = latestMetric ? `
+            <tr>
+                <td>${latestMetric.timestamp}</td>
+                <td>${latestMetric.latency_ms ?? 'N/A'}</td>
+                <td>${latestMetric.packet_loss}%</td>
+                <td>${latestMetric.status}</td>
+            </tr>
+        ` : '<tr><td colspan="4" class="text-center text-muted">No metrics recorded</td></tr>';
+    } catch (e) {
+        statBody.innerHTML = `<tr><td colspan="4" class="text-danger text-center">Error loading metrics: ${e.message}</td></tr>`;
     }
 }
 </script>

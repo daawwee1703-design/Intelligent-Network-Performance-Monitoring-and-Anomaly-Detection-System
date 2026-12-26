@@ -44,7 +44,6 @@ class NetworkMonitoringSystemTests(unittest.TestCase):
         if os.path.exists(config.SQLITE_DB_PATH):
             os.remove(config.SQLITE_DB_PATH)
         database.ACTIVE_DB = "sqlite"
-        monitor.MANUAL_INJECTIONS.clear()
         database.init_db()
 
     def test_sqlite_foreign_key_cascade_delete(self):
@@ -136,7 +135,7 @@ class NetworkMonitoringSystemTests(unittest.TestCase):
                 (dev_id, val, 0.0, "ONLINE"),
             )
 
-        # 50ms is below static LATENCY_WARNING_MS (80ms), so only Z-score should catch it
+        # 50ms is above MAD threshold with median ~10 and MAD ~1.5
         triggered = detector.analyze_metric(dev_id, dev["name"], dev["ip_address"], 50.0, 0.0, "ONLINE")
         self.assertIn("STATISTICAL_ANOMALY", triggered)
 
@@ -214,7 +213,7 @@ class NetworkMonitoringSystemTests(unittest.TestCase):
         deleted = self.client.delete(f"/api/devices/{new_id}")
         self.assertEqual(deleted.status_code, 200)
 
-    def test_chart_alignment_simulation_and_csv_export(self):
+    def test_chart_alignment_and_csv_export(self):
         d1 = database.insert_and_get_id(
             "INSERT INTO devices (name, ip_address, device_type, location, status) VALUES (%s, %s, %s, %s, %s)",
             ("Device One", "192.168.1.10", "Server", "Lab", "ONLINE"),
@@ -241,14 +240,13 @@ class NetworkMonitoringSystemTests(unittest.TestCase):
         self.assertEqual(chart_data["datasets"][0]["data"], [1.0, 2.0, 3.0])
         self.assertEqual(chart_data["datasets"][1]["data"], [None, None, 5.0])
 
-        # Trigger live simulation with mocked ping
-        with patch(
-            "modules.monitor.ping_device",
-            return_value={"ip": "192.168.1.11", "latency_ms": 3.0, "packet_loss": 0.0, "status": "ONLINE"},
-        ):
-            sim_res = self.client.post(f"/api/simulate/{d2}/spike")
-        self.assertEqual(sim_res.status_code, 200)
-        self.assertIn("LATENCY_SPIKE", sim_res.get_json()["probe_result"]["triggered_alerts"])
+
+
+        # Seed an alert for testing
+        database.execute_query(
+            "INSERT INTO alerts (device_id, alert_type, severity, message, metric_value, threshold_value, is_resolved) VALUES (%s, %s, %s, %s, %s, %s, 0)",
+            (d2, "LATENCY_SPIKE", "CRITICAL", "Test latency spike", 300.0, 180.0)
+        )
 
         # Active alerts API returns the newly triggered alert
         active_res = self.client.get("/api/alerts/active")

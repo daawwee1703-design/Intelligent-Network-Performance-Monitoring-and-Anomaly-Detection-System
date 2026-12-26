@@ -1,54 +1,25 @@
-# Intelligent Network Performance Monitoring and Anomaly Detection System for Small Institutional Networks
+# Network Performance Monitoring and Anomaly Detection System for Small Institutional Networks
 
-A complete full-stack network monitoring solution designed for small institutional networks (university campus departments, computer science labs, small offices).
+This project designed to help network administrator to monitor and receive alerts of network problems before a user report them this helps newtork administrator of small institutional networks to fix the problems early.
 
-Built with **Python**, **Flask**, **MySQL**, **Bootstrap 5**, **HTML5/CSS3/JavaScript**, and **Chart.js**.
+Built with **Python**,  **MySQL**, **HTML5/CSS3/JavaScript**, and 
 
 ---
 
 ## 🏛️ System Architecture
 
-```mermaid
-flowchart TD
-    subgraph Institutional Network
-        D1["Local Server (127.0.0.1)"]
-        D2["Gateway Router (192.168.1.1)"]
-        D3["Campus Core DNS (8.8.8.8)"]
-        D4["External Gateway (1.1.1.1)"]
-    end
 
-    subgraph Backend Engine
-        M["Background Network Monitor<br>(modules/monitor.py)"]
-        DET["Intelligent Anomaly Detector<br>(modules/detector.py)<br>• Z-Score Dynamic Baseline (μ ± 2.5σ)<br>• Static Severity Thresholds"]
-    end
-
-    subgraph Data Layer
-        DB[("MySQL Database / SQLite Fallback<br>(network_monitor)")]
-    end
-
-    subgraph Presentation Layer
-        APP["Flask Web Application<br>(app.py)"]
-        DASH["Web Dashboard<br>• Bootstrap 5 Responsive UI<br>• Real-Time Chart.js Visualizations<br>• Live Anomaly Simulator"]
-    end
-
-    D1 & D2 & D3 & D4 -->|ICMP Ping Telemetry| M
-    M --> DET
-    M -->|Insert Metrics| DB
-    DET -->|Log Anomaly Alerts| DB
-    DB --> APP
-    APP --> DASH
-```
 
 ---
 
-## 🚀 Key Project Features
+## Key Project Features
 
 1. **Automated Continuous Network Monitoring**:
-   * Probes institutional hosts via ICMP ping every 10 seconds.
+   * Probes institutional hosts via ICMP ping every 5 seconds.
    * Tracks **Round-Trip Time (Latency in ms)**, **Packet Loss percentage**, and **Host Availability (ONLINE / DEGRADED / OFFLINE)**.
 2. **Dual-Layer Intelligent Anomaly Detection**:
    * **Rule-based Thresholds**: Identifies complete host outages (`100% loss`), degraded packet loss (`>20%`), and latency spikes (`>80ms` warning, `>180ms` critical).
-   * **Dynamic Baseline Z-Score Detection**: Calculates moving mean ($\mu$) and standard deviation ($\sigma$) over past readings. Flags abnormal latency ($Z \ge 2.5$) even when latency is below static thresholds.
+   * **Median Absolute Deviation(MAD)*: Calculates moving mean ($\mu$) and standard deviation ($\sigma$) over past readings. Flags abnormal latency ($Z \ge 2.5$) even when latency is below static thresholds.
    * **Alert De-Duplication**: Prevents alert flooding during sustained incidents.
 3. **Interactive Web Dashboard**:
    * Overview cards: Total Devices, Online Status, Active Anomalies, Average Latency.

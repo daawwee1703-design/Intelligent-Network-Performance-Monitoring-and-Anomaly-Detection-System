@@ -6,9 +6,15 @@ to ensure continuous development and testing even if MySQL is currently stopped.
 
 import sys
 import sqlite3
-import pymysql
-import pymysql.cursors
 import config
+
+# Optional PyMySQL import with fallback
+try:
+    import pymysql
+    import pymysql.cursors
+    PYMYSQL_AVAILABLE = True
+except ImportError:
+    PYMYSQL_AVAILABLE = False
 
 # Global flag to track which database engine is currently active
 ACTIVE_DB = None  # 'mysql' or 'sqlite'
@@ -16,6 +22,8 @@ ACTIVE_DB = None  # 'mysql' or 'sqlite'
 
 def _test_mysql_connection():
     """Attempts to connect to MySQL server. Returns True if successful, False otherwise."""
+    if not PYMYSQL_AVAILABLE:
+        return False
     try:
         conn = pymysql.connect(
             host=config.DB_HOST,
@@ -43,14 +51,14 @@ def get_active_engine():
         print(f"[Database] Successfully connected to MySQL at {config.DB_HOST}:{config.DB_PORT}")
     else:
         ACTIVE_DB = 'sqlite'
-        print(f"[Database] MySQL not reachable at {config.DB_HOST}:{config.DB_PORT}. Using SQLite fallback: {config.SQLITE_DB_PATH}")
+        print(f"[Database] MySQL not reachable or PyMySQL unavailable. Using SQLite fallback: {config.SQLITE_DB_PATH}")
     return ACTIVE_DB
 
 
 def get_connection():
     """Returns an active database connection for the selected engine."""
     engine = get_active_engine()
-    if engine == 'mysql':
+    if engine == 'mysql' and PYMYSQL_AVAILABLE:
         return pymysql.connect(
             host=config.DB_HOST,
             port=config.DB_PORT,
@@ -267,7 +275,7 @@ def _ensure_device_columns():
             execute_query("ALTER TABLE devices ADD COLUMN hostname TEXT NULL")
         if 'mac_address' not in cols:
             execute_query("ALTER TABLE devices ADD COLUMN mac_address TEXT NULL")
-    else:
+    elif PYMYSQL_AVAILABLE:
         cols = {row['Field'] for row in fetch_all("SHOW COLUMNS FROM devices")}
         if 'hostname' not in cols:
             execute_query("ALTER TABLE devices ADD COLUMN hostname VARCHAR(255) NULL DEFAULT NULL")

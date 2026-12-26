@@ -1,8 +1,4 @@
--- =====================================================================
--- Project: Intelligent Network Performance Monitoring & Anomaly Detection
--- Target: Small Institutional Networks (University/School/Lab)
--- Database Initialization Script (schema.sql)
--- =====================================================================
+
 
 CREATE DATABASE IF NOT EXISTS network_monitor;
 USE network_monitor;

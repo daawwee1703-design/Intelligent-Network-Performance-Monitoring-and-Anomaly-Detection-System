@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 .env
+README.md
 .venv/
 venv/
 network_monitor.db
