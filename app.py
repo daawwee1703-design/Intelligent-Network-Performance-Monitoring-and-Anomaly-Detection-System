@@ -427,7 +427,7 @@ def ping_stream():
         return jsonify({"status": "error", "message": "Invalid IP address."}), 400
 
     def generate():
-        cmd = ["ping", "-c", "10", ip] if os.name != 'nt' else ["ping", "-n", "10", ip]
+        cmd = ["stdbuf", "-oL", "ping", "-c", "5", ip] if os.name != 'nt' else ["ping", "-n", "5", ip]
         process = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,

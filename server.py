@@ -34,7 +34,7 @@ class NetPulseHandler(BaseHTTPRequestHandler):
             self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
 
-            cmd = ["ping", "-c", "10", ip] if os.name != 'nt' else ["ping", "-n", "10", ip]
+            cmd = ["stdbuf", "-oL", "ping", "-c", "5", ip] if os.name != 'nt' else ["ping", "-n", "5", ip]
             try:
                 process = subprocess.Popen(
                     cmd,
