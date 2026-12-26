@@ -192,6 +192,8 @@ def api_devices():
         name = data.get("name", "").strip()
         target = data.get("ip_address", "").strip()
         hostname = (data.get("hostname") or "").strip() or None
+        if hostname == "":
+            hostname = None
         raw_mac = (data.get("mac_address") or "").strip()
         dev_type = data.get("device_type", "Workstation").strip()
         location = data.get("location", "Institutional Lab").strip()
