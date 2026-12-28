@@ -1,4 +1,4 @@
-# Intelligent Network Performance Monitoring and Anomaly Detection System for Small Institutional Networks
+# Network Performance Monitoring and Anomaly Detection System for Small Institutional Networks
 
 A complete full-stack network monitoring solution designed for small institutional networks (university campus departments, computer science labs, small offices).
 
@@ -6,42 +6,11 @@ Built with **Python**, **Flask**, **MySQL**, **Bootstrap 5**, **HTML5/CSS3/JavaS
 
 ---
 
-## 🏛️ System Architecture
 
-```mermaid
-flowchart TD
-    subgraph Institutional Network
-        D1["Local Server (127.0.0.1)"]
-        D2["Gateway Router (192.168.1.1)"]
-        D3["Campus Core DNS (8.8.8.8)"]
-        D4["External Gateway (1.1.1.1)"]
-    end
 
-    subgraph Backend Engine
-        M["Background Network Monitor<br>(modules/monitor.py)"]
-        DET["Intelligent Anomaly Detector<br>(modules/detector.py)<br>• Z-Score Dynamic Baseline (μ ± 2.5σ)<br>• Static Severity Thresholds"]
-    end
 
-    subgraph Data Layer
-        DB[("MySQL Database / SQLite Fallback<br>(network_monitor)")]
-    end
 
-    subgraph Presentation Layer
-        APP["Flask Web Application<br>(app.py)"]
-        DASH["Web Dashboard<br>• Bootstrap 5 Responsive UI<br>• Real-Time Chart.js Visualizations<br>• Live Anomaly Simulator"]
-    end
-
-    D1 & D2 & D3 & D4 -->|ICMP Ping Telemetry| M
-    M --> DET
-    M -->|Insert Metrics| DB
-    DET -->|Log Anomaly Alerts| DB
-    DB --> APP
-    APP --> DASH
-```
-
----
-
-## 🚀 Key Project Features
+##  Key Project Features
 
 1. **Automated Continuous Network Monitoring**:
    * Probes institutional hosts via ICMP ping every 10 seconds.
