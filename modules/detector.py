@@ -47,29 +47,17 @@ def calculate_mad_baseline(device_id, sample_size=None):
     return median, mad * 1.4826
 
 
-def has_recent_alert(device_id, alert_type, cooldown_seconds=120):
+def has_recent_alert(device_id, alert_type, cooldown_seconds=86400):
     """
-    Checks if an alert of the same type was already triggered for this device recently.
-    Prevents alert flooding (spamming the alerts table on consecutive monitoring cycles).
+    Checks if an unresolved alert of the same type already exists for this device.
+    Prevents repetitive alert flooding indefinitely until the device resolves or recovers.
     """
-    engine = database.get_active_engine()
-    if engine == 'mysql':
-        query = """
-            SELECT id FROM alerts
-            WHERE device_id = %s AND alert_type = %s AND is_resolved = 0
-              AND created_at >= NOW() - INTERVAL %s SECOND
-            LIMIT 1
-        """
-        result = database.fetch_one(query, (device_id, alert_type, cooldown_seconds))
-    else:
-        # SQLite datetime format
-        query = """
-            SELECT id FROM alerts
-            WHERE device_id = %s AND alert_type = %s AND is_resolved = 0
-              AND created_at >= datetime('now', '-' || %s || ' seconds')
-            LIMIT 1
-        """
-        result = database.fetch_one(query, (device_id, alert_type, cooldown_seconds))
+    query = """
+        SELECT id FROM alerts
+        WHERE device_id = %s AND alert_type = %s AND is_resolved = 0
+        LIMIT 1
+    """
+    result = database.fetch_one(query, (device_id, alert_type))
     return result is not None
 
 
@@ -96,9 +84,19 @@ def analyze_metric(device_id, device_name, ip_address, latency_ms, packet_loss, 
     1. Evaluates host availability (OFFLINE / 100% loss)
     2. Evaluates severe packet loss
     3. Evaluates static latency thresholds (Warning & Critical)
-    4. Evaluates statistical dynamic baseline (Z-Score Anomaly Detection)
+    4. Evaluates statistical dynamic baseline (MAD)
+    5. Automatically resolves/clears active alerts if the device returns to normal.
     """
     triggered_alerts = []
+
+    # Check if device is healthy (ONLINE, no severe packet loss, normal latency)
+    is_healthy = (status == 'ONLINE' and packet_loss < config.PACKET_LOSS_WARNING_PCT and (latency_ms is None or latency_ms < config.LATENCY_WARNING_MS))
+    if is_healthy:
+        # Automatically resolve/remove active alerts for this device when it becomes normal
+        database.execute_query(
+            "UPDATE alerts SET is_resolved = 1 WHERE device_id = %s AND is_resolved = 0",
+            (device_id,)
+        )
 
     # -------------------------------------------------------------
     # 1. Host Availability Check

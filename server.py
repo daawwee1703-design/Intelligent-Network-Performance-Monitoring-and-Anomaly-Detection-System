@@ -22,68 +22,73 @@ class NetPulseHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/ping-stream"):
             ip = query.get("ip", [""])[0].strip()
-            try:
-                ipaddress.ip_address(ip)
-            except ValueError:
-                self.send_json({"status": "error", "message": "Invalid IP address."}, 400)
-                return
+            if path.startswith("/ping-stream"):
+                ip = query.get("ip", [""])[0].strip()
 
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("X-Accel-Buffering", "no")
-            self.end_headers()
+                try:
+                    ipaddress.ip_address(ip)
+                except ValueError:
+                    self.send_json({
+                        "status": "error",
+                        "message": "Invalid IP address."
+                    }, 400)
+                    return
 
-            cmd = ["stdbuf", "-oL", "ping", "-c", "5", ip] if os.name != 'nt' else ["ping", "-n", "5", ip]
-            try:
-                process = subprocess.Popen(
-                    cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    bufsize=1
-                )
-                for line in process.stdout:
-                    try:
-                        self.wfile.write(f"data: {line}\n\n".encode("utf-8"))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-transform")
+                self.send_header("Connection", "keep-alive")
+                self.send_header("X-Accel-Buffering", "no")
+                self.end_headers()
+
+                process = None
+
+                try:
+                    if os.name == "nt":
+                        cmd = ["ping", "-n", "5", ip]
+                    else:
+                        cmd = ["/usr/bin/stdbuf", "-oL", "ping", "-c", "5", ip]
+
+                    process = subprocess.Popen(
+                        cmd,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        bufsize=1
+                    )
+
+                    for line in iter(process.stdout.readline, ""):
+                        message = line.rstrip("\r\n")
+
+                        self.wfile.write(
+                            f"data: {message}\n\n".encode("utf-8")
+                        )
                         self.wfile.flush()
-                    except Exception:
-                        break
-                process.wait()
-            except Exception:
-                pass
-            return
 
-        if path == "/" or path == "/devices":
-            self.serve_html("devices.html")
-        elif path == "/alerts":
-            self.serve_html("alerts.html")
-        elif path.startswith("/api/device/") and path.endswith("/metrics"):
-            parts = path.split("/")
-            try:
-                device_id = int(parts[3])
-                dev = database.fetch_one("SELECT * FROM devices WHERE id = %s", (device_id,))
-                metrics = database.fetch_all("""
-                    SELECT latency_ms, packet_loss, status, timestamp
-                    FROM metrics
-                    WHERE device_id = %s
-                    ORDER BY timestamp DESC LIMIT 50
-                """, (device_id,))
-                for m in metrics:
-                    if m.get("timestamp"):
-                        m["timestamp"] = str(m["timestamp"])
-                interfaces = monitor.get_device_interface_status(dev) if dev else {}
-                self.send_json({"metrics": metrics, "interfaces": interfaces})
-            except Exception as e:
-                self.send_json({"status": "error", "message": str(e)}, 400)
-        elif path == "/api/interfaces":
-            self.send_json(monitor.get_interface_status())
-        elif path == "/api/alerts/active":
-            alerts = database.fetch_all("""
-                SELECT a.*, d.name AS device_name, d.ip_address, d.device_type
-                FROM alerts a JOIN devices d ON a.device_id = d.id
-                WHERE a.is_resolved = 0 ORDER BY a.created_at DESC LIMIT 10
-            """)
+                    return_code = process.wait()
+
+                    self.wfile.write(
+                        f"event: complete\ndata: Ping finished with exit code {return_code}.\n\n".encode("utf-8")
+                    )
+                    self.wfile.flush()
+
+                except (BrokenPipeError, ConnectionResetError):
+                    print(f"Ping stream disconnected: {ip}")
+
+                except Exception as e:
+                    print(f"Ping streaming error for {ip}: {e}")
+
+                finally:
+                    if process:
+                        if process.poll() is None:
+                            process.terminate()
+
+                        if process.stdout:
+                            process.stdout.close()
+
+                        process.wait()
+
+                return
             for a in alerts:
                 if a.get("created_at"):
                     a["created_at"] = str(a["created_at"])

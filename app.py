@@ -73,8 +73,18 @@ def inject_globals():
 
 @app.route("/")
 def index():
-    """System status page."""
-    return render_template("index.html")
+    """System status dashboard connected with database and monitor statistics."""
+    devices = database.fetch_all("SELECT * FROM devices ORDER BY id ASC")
+    total_registered = len(devices)
+    online_count = sum(1 for d in devices if (d.get('status') or '').upper() == 'ONLINE')
+    unreachable_count = sum(1 for d in devices if (d.get('status') or '').upper() == 'OFFLINE')
+    return render_template(
+        "index.html",
+        devices=devices,
+        total_registered=total_registered,
+        online_count=online_count,
+        unreachable_count=unreachable_count
+    )
 
 
 @app.route("/devices")
@@ -365,14 +375,14 @@ def api_active_alerts():
 
 @app.route("/api/alerts/clear", methods=["POST"])
 def api_clear_alerts():
-    """Clears all anomaly alerts from the logs and resets auto-increment ID."""
+    """Completely deletes all anomaly alerts from the database and resets auto-increment ID."""
     database.execute_query("DELETE FROM alerts")
     engine = database.get_active_engine()
     if engine == 'sqlite':
         database.execute_query("DELETE FROM sqlite_sequence WHERE name='alerts'")
     else:
         database.execute_query("ALTER TABLE alerts AUTO_INCREMENT = 1")
-    return jsonify({"status": "success", "message": "All alert logs cleared and ID reset."})
+    return jsonify({"status": "success", "message": "All alerts completely deleted from database and ID reset."})
 
 
 @app.route("/api/alerts/export", methods=["GET"])

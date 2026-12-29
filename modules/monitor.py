@@ -57,6 +57,7 @@ def ping_device(ip_address, count=None, timeout_sec=None, device_type="Workstati
     """
     Executes a standard ICMP ping on Windows/Linux:
     Parses latency (RTT in ms), packet loss percentage, and reachability status.
+    Falls back to TCP connection probe if ICMP ping fails or returns 100% loss.
     """
     if getattr(config, 'SIMULATION_MODE', False):
         return {
@@ -72,6 +73,7 @@ def ping_device(ip_address, count=None, timeout_sec=None, device_type="Workstati
     timeout_val = str(int(timeout_sec)) if os.name == 'nt' else str(max(1, int(timeout_sec)))
     cmd = ["ping", "-n" if os.name == 'nt' else "-c", str(count), "-w" if os.name == 'nt' else "-W", timeout_val, str(ip_address)]
 
+    output = ""
     try:
         proc = subprocess.run(
             cmd,
@@ -82,49 +84,54 @@ def ping_device(ip_address, count=None, timeout_sec=None, device_type="Workstati
         )
         output = proc.stdout
     except Exception as e:
-        print(f"[Monitor] Error pinging {ip_address}: {e}")
-        return {"ip": ip_address, "latency_ms": None, "packet_loss": 100.0, "status": "OFFLINE"}
+        print(f"[Monitor] Ping execution error for {ip_address}: {e}")
 
-    # Parse packet loss more precisely across Windows and Linux
-    loss_match = re.search(r"(\d+(?:\.\d+)?)%\s*(?:packet\s*)?loss", output, re.IGNORECASE)
-    if not loss_match:
-        loss_match = re.search(r"\((\d+(?:\.\d+)?)%\s*loss\)", output, re.IGNORECASE)
+    # Parse packet loss
+    packet_loss = 100.0
+    if output:
+        loss_match = re.search(r"(\d+(?:\.\d+)?)%\s*(?:packet\s*)?loss", output, re.IGNORECASE)
+        if not loss_match:
+            loss_match = re.search(r"\((\d+(?:\.\d+)?)%\s*loss\)", output, re.IGNORECASE)
 
-    if loss_match:
-        packet_loss = float(loss_match.group(1))
-    else:
-        # Calculate loss ratio based on transmitted vs received count
-        transmitted_match = re.search(r"(\d+)\s+packets?\s+transmitted", output, re.IGNORECASE)
-        received_match = re.search(r"(\d+)\s+(?:packets?\s+)?received", output, re.IGNORECASE)
-        if transmitted_match and received_match:
-            tx = int(transmitted_match.group(1))
-            rx = int(received_match.group(1))
-            if tx > 0:
-                packet_loss = round(float(tx - rx) / tx * 100.0, 2)
-            else:
-                packet_loss = 100.0
+        if loss_match:
+            packet_loss = float(loss_match.group(1))
         else:
-            packet_loss = 0.0 if ("1 received" in output or "bytes from" in output) else 100.0
+            transmitted_match = re.search(r"(\d+)\s+packets?\s+transmitted", output, re.IGNORECASE)
+            received_match = re.search(r"(\d+)\s+(?:packets?\s+)?received", output, re.IGNORECASE)
+            if transmitted_match and received_match:
+                tx = int(transmitted_match.group(1))
+                rx = int(received_match.group(1))
+                packet_loss = round(float(tx - rx) / tx * 100.0, 2) if tx > 0 else 100.0
+            else:
+                packet_loss = 0.0 if ("1 received" in output or "bytes from" in output or "bytes of data" in output) else 100.0
 
     # Parse latency
     latency_ms = None
-    avg_match = re.search(r"rtt\s+min/avg/max/[^\s]+\s*=\s*[\d.]+/([\d.]+)/", output, re.IGNORECASE)
-    if not avg_match:
-        avg_match = re.search(r"Average\s*=\s*(\d+)ms", output, re.IGNORECASE)
+    if output and packet_loss < 100.0:
+        avg_match = re.search(r"rtt\s+min/avg/max/[^\s]+\s*=\s*[\d.]+/([\d.]+)/", output, re.IGNORECASE)
+        if not avg_match:
+            avg_match = re.search(r"Average\s*=\s*(\d+)ms", output, re.IGNORECASE)
 
-    if avg_match:
-        latency_ms = float(avg_match.group(1))
-    else:
-        reply_matches = re.findall(r"time[=<](\d+(?:\.\d+)?)ms", output, re.IGNORECASE)
-        if reply_matches:
-            times = [float(val) for val in reply_matches]
-            latency_ms = round(sum(times) / len(times), 2)
-        elif packet_loss < 100.0:
-            latency_ms = 5.0  # Default estimate if ping succeeded but format wasn't matched
+        if avg_match:
+            latency_ms = float(avg_match.group(1))
+        else:
+            reply_matches = re.findall(r"time[=<](\d+(?:\.\d+)?)ms", output, re.IGNORECASE)
+            if reply_matches:
+                times = [float(val) for val in reply_matches]
+                latency_ms = round(sum(times) / len(times), 2)
+            else:
+                latency_ms = 5.0
 
-    # Determine status
+    # Fallback to TCP probe if ICMP ping indicated OFFLINE / 100% loss
     if packet_loss >= 100.0 or latency_ms is None:
-        status, latency_ms, packet_loss = "OFFLINE", None, 100.0
+        if _tcp_probe(ip_address):
+            status = "ONLINE"
+            latency_ms = 5.0
+            packet_loss = 0.0
+        else:
+            status = "OFFLINE"
+            latency_ms = None
+            packet_loss = 100.0
     elif packet_loss > 0.0:
         status = "DEGRADED"
     else:

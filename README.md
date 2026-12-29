@@ -6,11 +6,6 @@ Built with **Python**,  **MySQL**, **HTML5/CSS3/JavaScript**, and
 
 ---
 
-## 🏛️ System Architecture
-
-
-
----
 
 ## Key Project Features
 
@@ -19,22 +14,22 @@ Built with **Python**,  **MySQL**, **HTML5/CSS3/JavaScript**, and
    * Tracks **Round-Trip Time (Latency in ms)**, **Packet Loss percentage**, and **Host Availability (ONLINE / DEGRADED / OFFLINE)**.
 2. **Dual-Layer Intelligent Anomaly Detection**:
    * **Rule-based Thresholds**: Identifies complete host outages (`100% loss`), degraded packet loss (`>20%`), and latency spikes (`>80ms` warning, `>180ms` critical).
-   * **Median Absolute Deviation(MAD)*: Calculates moving mean ($\mu$) and standard deviation ($\sigma$) over past readings. Flags abnormal latency ($Z \ge 2.5$) even when latency is below static thresholds.
+   * **Median Absolute Deviation(MAD)**: Calculates moving mean ($\mu$) and standard deviation ($\sigma$) over past readings. Flags abnormal latency ($Z \ge 2.5$) even when latency is below static thresholds.
    * **Alert De-Duplication**: Prevents alert flooding during sustained incidents.
 3. **Interactive Web Dashboard**:
    * Overview cards: Total Devices, Online Status, Active Anomalies, Average Latency.
-   * Dynamic **Chart.js Multi-Line Latency Graph** with live 5-second polling via the Fetch API.
+   * Dynamic  **Multi-Line Latency Graph** with live 5-second polling via the Fetch API.
    * Recent anomaly table with one-click **"Resolve"** actions.
 4. **Device Inventory Management**:
    * Add, remove, and review institutional equipment.
    * On-demand **"Ping Now"** diagnostic button for instant status updates.
-5. **Demonstration Anomaly Simulator**:
-   * Built specifically for university semester presentations: trigger a **300ms Latency Spike** or **Complete Host Outage** with one click to showcase real-time alert generation to professors and examiners.
+5. **anomal detection** is based on median absolute deviation
+6. MAD : in mathimatics is a measure of how  spread a data point is
+7. MAD= (xi- Mean) where xi is data point 
 6. **Dual Database Support**:
-   * Primary: **MySQL** (configured in `config.py` and `schema.sql`).
-   * Fallback: Auto-detects if MySQL is offline and automatically uses local **SQLite** (`network_monitor.db`) so your project never crashes during an evaluation.
+   * Primary: **MySQL** 
+   * Fallback: Auto-detects if MySQL is offline and automatically uses local **SQLite**  
 
----
 
 ## 📁 Project Directory Structure
 
@@ -46,21 +41,23 @@ NetworkMonitoringSystem/
 ├── database.py            # Database connector (MySQL with SQLite fallback)
 ├── schema.sql             # MySQL database and table creation script
 ├── requirements.txt       # Python dependencies (Flask, PyMySQL)
-├── README.md              # Project documentation and presentation guide
+├── README.md
+|---server.py
+
 │
 ├── modules/               # Core backend modules
 │   ├── __init__.py
 │   ├── monitor.py         # ICMP ping worker and background telemetry thread
-│   └── detector.py        # Rule-based and Z-score statistical anomaly detector
+│   └── detector.py        # Rule-based and median absolute deviation (MAD) statistical anomaly detector
 │
 ├── static/                # Static frontend assets
 │   ├── css/
 │   │   └── style.css      # Custom dashboard styling and live animations
 │   └── js/
-│       └── dashboard.js   # Chart.js rendering and real-time polling logic
+│       └── dashboard.js   # rendering statics for dashboard
 │
-├── templates/             # Jinja2 HTML templates
-│   ├── base.html          # Global layout (Navbar, CDNs, Footer)
+├── templates/            
+│   ├── base.html          # Global layout 
 │   ├── index.html         # Main dashboard with live chart and anomaly simulator
 │   ├── devices.html       # Institutional device inventory and management
 │   └── alerts.html        # Anomaly incident history log with filters & CSV export
@@ -75,23 +72,31 @@ NetworkMonitoringSystem/
 
 ### 1. Open Terminal in the Project Directory
 ```powershell
-cd c:\Users\daaww\Downloads\NetworkMonitoringSystem
+cd  <this project>
 ```
 
 ### 2. Activate the Virtual Environment
-```powershell
+``` for windows 
+powershell
 .\.venv\Scripts\Activate.ps1
+for linux 
+bash
+. .venv/bin/activate
 ```
-*(If PowerShell shows a script execution error, run: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`)*
+
 
 ### 3. (Optional) Run with MySQL via XAMPP
 * Open the **XAMPP Control Panel** and click **Start** next to **MySQL**.
 * The application will automatically detect MySQL on `localhost:3306`, create the `network_monitor` database, and seed the initial devices.
-* *(Note: If MySQL is not running, the system will seamlessly run using the local SQLite fallback!)*
+
 
 ### 4. Start the Application
 ```powershell
 python app.py
+
+for linux
+bash
+python3 app.py
 ```
 
 ### 5. Open in Your Browser
@@ -104,23 +109,3 @@ http://127.0.0.1:5000
 ```powershell
 python -m unittest discover -s tests -v
 ```
-
----
-
-## 🎓 Tips for Your Semester Project Presentation
-
-1. **Demonstrate the Dashboard**:
-   * Show the 4 summary cards updating in real-time.
-   * Point out the **Chart.js multi-line graph** tracking latency trends across devices.
-2. **Demonstrate Intelligent Anomaly Detection**:
-   * Navigate to the **Demonstration Anomaly Injector** card on the right side of the dashboard.
-   * Select a device (e.g., *Campus Gateway Router*) and click **"Inject Latency Spike (>300ms)"**.
-   * Show your professor that within seconds:
-     1. The latency line on the chart spikes upward.
-     2. The Z-Score detection algorithm detects the anomaly ($Z \ge 2.5$).
-     3. A **CRITICAL LATENCY_SPIKE** alert appears in the active alerts list.
-3. **Demonstrate Device Diagnostics**:
-   * Go to the **Devices** tab, click **"Ping"** next to any host, and show the live diagnostic feedback.
-   * Register a new device using the modal dialog.
-4. **Demonstrate Resolution**:
-   * Go to the **Anomaly Alerts** tab and click **"Resolve"** on an active alert to show how network administrators manage incidents.

@@ -1,13 +1,129 @@
 {% extends "base.html" %}
 
-{% block title %}Dashboard |  Network Performance Monitor{% endblock %}
+{% block title %}Dashboard | Network Performance Monitor{% endblock %}
 
 {% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h4 class="fw-bold mb-1"><i class="bi bi-speedometer2 text-primary me-2"></i>Network Overview Dashboard</h4>
+        <p class="text-muted small mb-0">Real-time status summary of registered institutional devices and availability.</p>
+    </div>
+    <div>
+        <button class="btn btn-sm btn-outline-primary" onclick="window.location.reload()">
+            <i class="bi bi-arrow-clockwise me-1"></i> Refresh Status
+        </button>
+    </div>
+</div>
+
 <div class="row g-3 mb-4">
-    <div class="col-12">
-        <div class="card border-0 shadow-sm p-4 text-center">
-            <h3>Dashboard Disabled</h3>
-            <p class="text-muted">The system is currently running in headless monitoring mode. Web visualization dashboard is disabled.</p>
+    <!-- Total Registered Devices -->
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm h-100 border-start border-primary border-4 p-3">
+            <div class="card-body">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <div class="text-muted small fw-bold text-uppercase mb-1">Registered Devices</div>
+                        <div class="fs-2 fw-bold text-body">{{ total_registered }}</div>
+                        <small class="text-muted">Total inventory in database</small>
+                    </div>
+                    <div class="bg-primary-subtle text-primary rounded-circle p-3">
+                        <i class="bi bi-hdd-network fs-3"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Online Devices -->
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm h-100 border-start border-success border-4 p-3">
+            <div class="card-body">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <div class="text-muted small fw-bold text-uppercase mb-1">Online Devices</div>
+                        <div class="fs-2 fw-bold text-success">{{ online_count }}</div>
+                        <small class="text-muted">Currently responding</small>
+                    </div>
+                    <div class="bg-success-subtle text-success rounded-circle p-3">
+                        <i class="bi bi-check-circle fs-3"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Unreachable Devices -->
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm h-100 border-start border-danger border-4 p-3">
+            <div class="card-body">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <div class="text-muted small fw-bold text-uppercase mb-1">Unreachable Devices</div>
+                        <div class="fs-2 fw-bold text-danger">{{ unreachable_count }}</div>
+                        <small class="text-muted">Offline / 100% loss</small>
+                    </div>
+                    <div class="bg-danger-subtle text-danger rounded-circle p-3">
+                        <i class="bi bi-exclamation-octagon fs-3"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-body border-bottom py-3">
+        <h5 class="fw-bold mb-0"><i class="bi bi-list-ul me-2"></i>Monitored Device Status Summary</h5>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>ID</th>
+                        <th>Device Name</th>
+                        <th>IP Address</th>
+                        <th>Type</th>
+                        <th>Location</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if devices %}
+                        {% for d in devices %}
+                            <tr>
+                                <td class="text-muted fw-bold">#{{ loop.index }}</td>
+                                <td class="fw-semibold text-body">{{ d.name }}</td>
+                                <td><code>{{ d.ip_address }}</code></td>
+                                <td>
+                                    <span class="badge bg-light text-dark border">
+                                        {{ d.device_type }}
+                                    </span>
+                                </td>
+                                <td class="text-secondary small">{{ d.location }}</td>
+                                <td>
+                                    {% if d.status == 'ONLINE' %}
+                                        <span class="badge bg-success-subtle text-success border border-success">ONLINE</span>
+                                    {% elif d.status == 'DEGRADED' %}
+                                        <span class="badge bg-warning-subtle text-warning border border-warning">DEGRADED</span>
+                                    {% elif d.status == 'OFFLINE' %}
+                                        <span class="badge bg-danger-subtle text-danger border border-danger">OFFLINE</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary-subtle text-secondary border border-secondary">UNKNOWN</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td colspan="6" class="text-center text-muted py-5">
+                                <i class="bi bi-hdd-network fs-2 text-muted d-block mb-2"></i>
+                                No devices registered yet. Go to the <a href="{{ url_for('devices_page') }}">Devices</a> page to add or discover hosts.
+                            </td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
         </div>
     </div>
 </div>
