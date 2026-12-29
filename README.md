@@ -14,7 +14,7 @@ Built with **Python**,  **MySQL**, **HTML5/CSS3/JavaScript**, and
    * Tracks **Round-Trip Time (Latency in ms)**, **Packet Loss percentage**, and **Host Availability (ONLINE / DEGRADED / OFFLINE)**.
 2. **Dual-Layer Intelligent Anomaly Detection**:
    * **Rule-based Thresholds**: Identifies complete host outages (`100% loss`), degraded packet loss (`>20%`), and latency spikes (`>80ms` warning, `>180ms` critical).
-   * **Median Absolute Deviation(MAD)**: Calculates moving mean ($\mu$) and standard deviation ($\sigma$) over past readings. Flags abnormal latency ($Z \ge 2.5$) even when latency is below static thresholds.
+   * **Median Absolute Deviation(MAD)**: Calculates moving mean ($\mu$) and standard deviation ($\sigma$) over past readings. 
    * **Alert De-Duplication**: Prevents alert flooding during sustained incidents.
 3. **Interactive Web Dashboard**:
    * Overview cards: Total Devices, Online Status, Active Anomalies, Average Latency.

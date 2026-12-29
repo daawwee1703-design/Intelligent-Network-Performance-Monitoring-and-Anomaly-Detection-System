@@ -46,13 +46,8 @@ PACKET_LOSS_WARNING_PCT = float(os.getenv("PACKET_LOSS_WARNING_PCT", 20.0))  # P
 PACKET_LOSS_CRITICAL_PCT = float(os.getenv("PACKET_LOSS_CRITICAL_PCT", 50.0)) # Packet loss > 50%
 
 # Statistical Anomaly Detection (Dynamic Baseline)
-# Number of past readings used to compute moving average and standard deviation
+# Number of past readings used to compute moving median and MAD
 BASELINE_WINDOW_SIZE = int(os.getenv("BASELINE_WINDOW_SIZE", 10))
-
-# Z-score threshold: How many standard deviations above average triggers an anomaly
-# Z = (Current Latency - Moving Average) / Standard Deviation
-# A Z-score > 2.5 means the latency is statistically abnormal (99th percentile)
-ZSCORE_ANOMALY_THRESHOLD = float(os.getenv("ZSCORE_ANOMALY_THRESHOLD", 2.5))
 
 # -------------------------------------------------------------------
 # Flask Web Server Settings

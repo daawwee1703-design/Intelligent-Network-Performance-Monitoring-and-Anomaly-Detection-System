@@ -1,6 +1,6 @@
 """
 Intelligent Anomaly Detection Engine.
-Combines rule-based static thresholding with statistical dynamic baseline detection (Z-Score)
+Combines rule-based static thresholding with statistical dynamic baseline detection (MAD)
 to identify network performance degradation and outages in small institutional networks.
 """
 
