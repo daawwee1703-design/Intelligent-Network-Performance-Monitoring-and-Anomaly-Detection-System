@@ -268,13 +268,11 @@ def parse_arp_table(arp_output):
     return normalize_mac(mac_address) if mac_address else None
 
 
-def get_mac_for_ip(ip_address):
+def get_mac_for_ip(ip_address, device_id=None):
     """
-    Actively attempts to discover the MAC address associated
-    with an IPv4 address using the operating system ARP cache.
-
-    A ping attempt is used to stimulate ARP/neighbor discovery.
-    The target does not have to reply to ICMP.
+    Actively attempts to discover the MAC address associated with an IPv4 address.
+    Supports dual-interface fallback (Ethernet vs Wireless LAN) by querying the OS ARP cache,
+    scanning multi-interface mappings, and updating device records when an IP switch occurs.
     """
     if not ip_address:
         return None
@@ -289,11 +287,20 @@ def get_mac_for_ip(ip_address):
             return None
 
         # Check ARP cache first.
-        ip_to_mac, _ = get_arp_mappings()
+        ip_to_mac, mac_to_ip = get_arp_mappings()
         mac_address = ip_to_mac.get(str(address))
 
         if mac_address:
-            return normalize_mac(mac_address)
+            resolved_mac = normalize_mac(mac_address)
+            if device_id and resolved_mac:
+                try:
+                    database.execute_query(
+                        "UPDATE devices SET mac_address = %s, ip_address = %s WHERE id = %s",
+                        (resolved_mac, str(address), device_id)
+                    )
+                except Exception:
+                    pass
+            return resolved_mac
 
         # Stimulate ARP cache.
         ping_device(
@@ -302,12 +309,37 @@ def get_mac_for_ip(ip_address):
             timeout_sec=1
         )
 
-        # Check the ARP cache again.
-        ip_to_mac, _ = get_arp_mappings()
-
+        # Check ARP cache again.
+        ip_to_mac, mac_to_ip = get_arp_mappings()
         mac_address = ip_to_mac.get(str(address))
 
-        return normalize_mac(mac_address) if mac_address else None
+        if mac_address:
+            resolved_mac = normalize_mac(mac_address)
+            if device_id and resolved_mac:
+                try:
+                    database.execute_query(
+                        "UPDATE devices SET mac_address = %s, ip_address = %s WHERE id = %s",
+                        (resolved_mac, str(address), device_id)
+                    )
+                except Exception:
+                    pass
+            return resolved_mac
+
+        # Dual-interface / Wi-Fi vs Ethernet fallback: check if known MAC exists under a different IP or alias
+        if device_id:
+            dev = database.fetch_one("SELECT mac_address FROM devices WHERE id = %s", (device_id,))
+            if dev and dev.get("mac_address"):
+                known_mac = dev["mac_address"]
+                # Search if this MAC appeared on another IP in ARP cache
+                for ip, m in ip_to_mac.items():
+                    if normalize_mac(m) == normalize_mac(known_mac):
+                        database.execute_query(
+                            "UPDATE devices SET ip_address = %s WHERE id = %s",
+                            (ip, device_id)
+                        )
+                        return normalize_mac(known_mac)
+
+        return None
     except Exception:
         return None
 
